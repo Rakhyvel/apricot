@@ -8,7 +8,7 @@ use std::{
 };
 
 use gl::types::{GLchar, GLint, GLuint};
-use nalgebra_glm::{Mat4, Vec2, Vec3, Vec4};
+use nalgebra_glm::{Mat3, Mat4, Vec2, Vec3, Vec4};
 
 use super::check_gl;
 use crate::error::{Error, ShaderStage};
@@ -227,10 +227,16 @@ impl Uniform {
         Uniform { program, id }
     }
 
-    /// Set a `mat4` uniform. The setters bind the program first, so it works whatever's bound
+    /// Set a `mat4` uniform
     pub fn set_mat4(&self, m: &Mat4) {
         bind_program(self.program);
         unsafe { gl::UniformMatrix4fv(self.id, 1, gl::FALSE, m.as_ptr()) }
+    }
+
+    /// Set a `mat3` uniform
+    pub fn set_mat3(&self, m: &Mat3) {
+        bind_program(self.program);
+        unsafe { gl::UniformMatrix3fv(self.id, 1, gl::FALSE, m.as_ptr()) }
     }
 
     /// Set a `vec4` uniform

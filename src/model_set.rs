@@ -5,12 +5,17 @@ use std::{collections::HashMap, hash::Hash};
 use nalgebra_glm::{Mat4, Vec4};
 
 use crate::{
-    geometry::aabb::AABB,
-    geometry::bvh::{NodeId, BVH},
-    geometry::ray::Ray,
-    render::assets::{MeshId, TextureId},
-    render::lighting::ShadowPass,
-    render::RenderContext,
+    geometry::{
+        aabb::AABB,
+        bvh::{NodeId, BVH},
+        frustum::Frustum,
+        ray::Ray,
+    },
+    render::{
+        assets::{MeshId, TextureId},
+        lighting::ShadowPass,
+        RenderContext,
+    },
 };
 
 /// A mesh with a texture, placed in the world
@@ -146,6 +151,16 @@ impl<K: Copy + Eq + Hash> ModelSet<K> {
     /// The boxes are loose, so this includes some models the ray misses
     pub fn iter_ray<'a>(&'a self, ray: &'a Ray) -> impl Iterator<Item = K> + 'a {
         self.bvh.iter_ray(ray)
+    }
+
+    /// Every model inside `frustum`, with its key
+    pub fn iter_frustum<'a>(
+        &'a self,
+        frustum: &'a Frustum,
+    ) -> impl Iterator<Item = (K, &'a Model)> + 'a {
+        self.bvh
+            .iter_frustum(frustum)
+            .map(move |key| (key, &self.entries[&key].model))
     }
 
     /// The model `ray` hits first, and how far along the ray the hit is.

@@ -112,11 +112,7 @@ pub fn mesh_smooth(
             height(fx, fz - s) - height(fx, fz + s),
         )
         .normalize();
-        // Texel centers, so each corner gets exactly its own texel
-        let uv = vec2(
-            (fx + 0.5) / (cells_x + 1) as f32,
-            (fz + 0.5) / (cells_z + 1) as f32,
-        );
+        let uv = vec2(fx / cells_x as f32, fz / cells_z as f32); // corner to corner, like `mesh`
         Vertex::new(vec3(fx, height(fx, fz) - drop, fz), normal, uv)
     };
 

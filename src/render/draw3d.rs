@@ -1,6 +1,6 @@
 //! Drawing meshes in 3D, and the outlines around them
 
-use nalgebra_glm::{Mat4, Vec3, Vec4};
+use nalgebra_glm::{Mat3, Mat4, Vec3, Vec4};
 
 use crate::{
     camera::ViewProj,
@@ -26,7 +26,7 @@ impl RenderContext {
         opengl::clear(color);
     }
 
-    /// Draw `mesh` with `program`, which gets the model, view, and projection matrices
+    /// Draw `mesh` with `program`, which gets the model, normal, view, and projection matrices
     pub fn draw(
         &self,
         program: ProgramId,
@@ -34,12 +34,20 @@ impl RenderContext {
         model_matrix: nalgebra_glm::Mat4,
         view_proj: &ViewProj,
     ) {
+        // Classic MVP mats
         self.uniform(program, "u_model_matrix")
             .set_mat4(&model_matrix);
         self.uniform(program, "u_view_matrix")
             .set_mat4(&view_proj.view);
         self.uniform(program, "u_proj_matrix")
             .set_mat4(&view_proj.proj);
+
+        // Send the normal matrix, inverting once on the CPU so we don't have to on the GPU
+        let normal_matrix = nalgebra_glm::mat4_to_mat3(&model_matrix)
+            .try_inverse()
+            .map_or(Mat3::identity(), |m| m.transpose()); // a squashed-flat model has no inverse
+        self.uniform(program, "u_normal_matrix")
+            .set_mat3(&normal_matrix);
 
         self.bind(program);
         mesh.draw();

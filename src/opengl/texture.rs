@@ -124,6 +124,26 @@ impl Texture {
         }
     }
 
+    pub fn load_hdr(&mut self, width: u32, height: u32) {
+        self.bind();
+        self.set_size(width, height);
+        unsafe {
+            gl::TexImage2D(
+                gl::TEXTURE_2D,
+                0,
+                gl::RGBA16F as GLint,
+                width as i32,
+                height as i32,
+                0,
+                gl::RGBA,
+                gl::FLOAT,
+                std::ptr::null(),
+            );
+        }
+        set_sampler(gl::CLAMP_TO_EDGE, gl::LINEAR);
+        check_gl();
+    }
+
     /// Method to call after binding
     /// Activate this texture
     pub fn activate(&self, unit: u32) {

@@ -116,6 +116,27 @@ impl RenderContext {
         before.restore();
     }
 
+    pub fn draw_fullscreen(&self, program: ProgramId) {
+        let options = DrawOptions {
+            depth_test: false,
+            depth_write: false,
+            culling: false,
+            blending: false,
+            ..Default::default()
+        };
+        let before = options.apply();
+        let identity = ViewProj {
+            view: Mat4::identity(),
+            proj: Mat4::identity(),
+        };
+        let mesh = self
+            .assets
+            .meshes
+            .require(self.builtins.quad, "draw_fullscreen");
+        self.draw(program, &mesh, Mat4::identity(), &identity);
+        before.restore();
+    }
+
     /// Draw `mesh_id` with a texture and custom GL `options`
     pub fn draw_mesh_textured_with(
         &self,

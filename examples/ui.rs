@@ -128,20 +128,15 @@ impl Demo {
     }
 
     fn build_panel(&self, app: &App, font: FontId, title_font: FontId) -> Anchor<Msg> {
-        let label = |s: &str| Label::new(s).font(font, app).color(STYLE.text);
-        let bound = |t: &Text| {
-            Label::bound(t.clone())
-                .font(font, app)
-                .color(STYLE.text_secondary)
-        };
+        let label = |s: &str| Label::new(s, font, &app.renderer).color(STYLE.text);
+        let bound =
+            |t: &Text| Label::bound(t.clone(), font, &app.renderer).color(STYLE.text_secondary);
         let rule = || HRule::new(STYLE.border_subtle, 1.0, PANEL_W);
         let pad = vec2(12.0, 6.0);
 
         let title = row(container![
             Shape::poly(vec2(28.0, 28.0), 6, 0.0, STYLE.accent, 12.0),
-            Label::new("apricot ui")
-                .font(title_font, app)
-                .color(STYLE.text),
+            Label::new("apricot ui", title_font, &app.renderer).color(STYLE.text),
         ])
         .gap(10.0);
 
@@ -175,13 +170,11 @@ impl Demo {
             .use_style(&STYLE)
             .bind(self.progress.clone());
 
-        let sound = Toggle::new("Sound")
-            .font(font, app)
+        let sound = Toggle::new("Sound", font, &app.renderer)
             .use_style(&STYLE)
             .bind(self.sound.clone())
             .on_toggle(Msg::ToggleSound);
-        let music = Toggle::new("Music")
-            .font(font, app)
+        let music = Toggle::new("Music", font, &app.renderer)
             .use_style(&STYLE)
             .bind(self.music.clone())
             .bound_active(self.sound.clone())
@@ -202,19 +195,18 @@ impl Demo {
             ("Negative", Msg::Swatch("Negative", STYLE.negative)),
         ];
         let swatch = row(container![
-            Dropdown::new("Swatch", 160.0, swatches)
+            Dropdown::new("Swatch", 160.0, swatches, font, &app.renderer)
                 .use_style(&STYLE)
                 .selected(Some(0)),
-            Label::bound(self.swatch_text.clone())
-                .font(font, app)
+            Label::bound(self.swatch_text.clone(), font, &app.renderer)
                 .bind_color(self.swatch.clone()),
         ])
         .gap(12.0);
 
-        let log = container![Label::bound(self.log_text.clone())
-            .font(font, app)
-            .color(STYLE.text_secondary)]
-        .padding(vec2(8.0, 6.0));
+        let log =
+            container![Label::bound(self.log_text.clone(), font, &app.renderer)
+                .color(STYLE.text_secondary)]
+            .padding(vec2(8.0, 6.0));
         let log = container![ScrollContainer::new(vec2(PANEL_W, 110.0), log)]
             .padding(Vec2::zeros())
             .background_color(STYLE.surface_deep)
@@ -254,13 +246,9 @@ impl Demo {
 
     fn build_hud(&self, app: &App, font: FontId) -> Anchor<Msg> {
         let hud = row(container![
-            Label::bound(self.fps_text.clone())
-                .font(font, app)
-                .color(STYLE.positive),
+            Label::bound(self.fps_text.clone(), font, &app.renderer).color(STYLE.positive),
             VRule::new(STYLE.border, 1.0, 16.0),
-            Label::new("<- VRule")
-                .font(font, app)
-                .color(STYLE.text_secondary),
+            Label::new("<- VRule", font, &app.renderer).color(STYLE.text_secondary),
         ])
         .padding(vec2(10.0, 6.0))
         .background_color(STYLE.surface_deep)
@@ -269,12 +257,13 @@ impl Demo {
     }
 
     fn build_about(&self, app: &App, font: FontId, title_font: FontId) -> Modal<Msg> {
-        let body = "Widgets send messages when used,\n\
-                    and the scene handles them in update.\n\
-                    Clicks behind this box are blocked.";
+        // TODO: A paragraph formatter, I think I did one for delta-horizon
+        let body = "Hey I'm a modal! I take over the scene,\n\
+                    and block any clicks or hovers behind.\n\
+                    me.";
         let content = container![
-            Label::new("About").font(title_font, app).color(STYLE.text),
-            Label::new(body).font(font, app).color(STYLE.text_secondary),
+            Label::new("About", title_font, &app.renderer).color(STYLE.text),
+            Label::new(body, font, &app.renderer).color(STYLE.text_secondary),
             Button::fit("Close", font, app, vec2(16.0, 6.0))
                 .use_style_accented(&STYLE)
                 .on_click(Msg::CloseAbout),

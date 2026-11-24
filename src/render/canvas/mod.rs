@@ -185,6 +185,17 @@ impl Queue2d {
         });
     }
 
+    pub fn with_layer(&self, layer_to_use: i32, draw_with_layer: impl FnOnce()) {
+        let layer_before = self.layer();
+        self.set_layer(layer_to_use);
+        draw_with_layer();
+        self.set_layer(layer_before);
+    }
+
+    fn layer(&self) -> i32 {
+        self.layer.get()
+    }
+
     fn set_layer(&self, layer: i32) {
         self.layer.set(layer);
     }
@@ -258,6 +269,11 @@ impl RenderContext {
     /// regardless of call order. Layer 0 is the default. Resets to 0 after flush_2d_queue.
     pub fn set_draw_layer(&self, layer: i32) {
         self.queue_2d.set_layer(layer);
+    }
+
+    /// Draw onto the queue with some layer. The layer will be reset to its original value afterwards
+    pub fn with_draw_layer(&self, layer: i32, f: impl FnOnce()) {
+        self.queue_2d.with_layer(layer, f);
     }
 
     /// Draws the part of a texture inside `source`, in the texture's pixels, stretched over `dest`.
@@ -571,6 +587,22 @@ mod tests {
         let draws = queue.take_draws();
         assert_eq!((draws[0].layer, draws[0].clip), (0, None));
         assert!(queue.end_frame());
+    }
+
+    #[test]
+    fn drawing_on_another_layer_goes_back_to_the_layer_it_was_on() {
+        let queue = queue();
+        queue.set_layer(3);
+        assert_eq!(queue.layer(), 3);
+        queue.with_layer(13, || {
+            assert_eq!(queue.layer(), 13);
+            queue.fill_rect(rect_at(0.0), RED);
+        });
+        assert_eq!(queue.layer(), 3);
+        queue.fill_rect(rect_at(1.0), RED);
+        let draws = queue.take_draws();
+        assert_eq!(draws.iter().map(|d| d.layer).collect::<Vec<_>>(), [3, 13]);
+        assert_eq!(rect_xs(&draws), [1.0, 0.0]);
     }
 
     #[test]

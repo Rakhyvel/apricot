@@ -6,10 +6,14 @@ use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     input::Input,
-    ui::{msg::MsgQueue, style::Style, widget::Widget},
+    render::{assets::FontId, text::Font, RenderContext},
+    ui::{
+        msg::MsgQueue,
+        style::Style,
+        widget::{with_font, Widget},
+    },
 };
 
-const ROW_H: f32 = 28.0;
 const TEXT_PAD: Vec2 = Vec2::new(6.0, 6.0);
 
 pub struct Dropdown<Msg> {
@@ -19,6 +23,8 @@ pub struct Dropdown<Msg> {
     open: bool,
     selected: Option<usize>,
     is_hovered: bool,
+    font_id: FontId,
+    row_h: f32,
 
     // Colors
     background_color: Vec4,
@@ -32,14 +38,36 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
         label: impl Into<String>,
         width: f32,
         options: Vec<(impl Into<String>, Msg)>,
+        font: FontId,
+        renderer: &RenderContext,
     ) -> Self {
+        let options = options.into_iter().map(|(s, m)| (s.into(), m)).collect();
+        Self::measured(
+            label.into(),
+            width,
+            options,
+            font,
+            &renderer.get_font_from_id(font),
+        )
+    }
+
+    fn measured(
+        label: String,
+        width: f32,
+        options: Vec<(String, Msg)>,
+        font_id: FontId,
+        font: &Font,
+    ) -> Self {
+        let row_h = row_height(font);
         Self {
-            rect: Rectangle::new(0.0, 0.0, width, ROW_H),
-            label: label.into(),
-            options: options.into_iter().map(|(s, m)| (s.into(), m)).collect(),
+            rect: Rectangle::new(0.0, 0.0, width, row_h),
+            label,
+            options,
             open: false,
             selected: None,
             is_hovered: false,
+            font_id,
+            row_h,
             background_color: vec4(1.0, 0.0, 1.0, 1.0),
             hover_color: vec4(1.0, 0.0, 1.0, 1.0),
             border_color: vec4(1.0, 0.0, 1.0, 1.0),
@@ -75,18 +103,18 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
     fn option_rect(&self, i: usize) -> Rectangle {
         Rectangle::new(
             self.rect.pos.x,
-            self.rect.pos.y + ROW_H * (i + 1) as f32,
+            self.rect.pos.y + self.row_h * (i + 1) as f32,
             self.rect.size.x,
-            ROW_H,
+            self.row_h,
         )
     }
 
     fn menu_rect(&self) -> Rectangle {
         Rectangle::new(
             self.rect.pos.x,
-            self.rect.pos.y + ROW_H,
+            self.rect.pos.y + self.row_h,
             self.rect.size.x,
-            ROW_H * self.options.len() as f32,
+            self.row_h * self.options.len() as f32,
         )
     }
 
@@ -126,6 +154,10 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
     }
 }
 
+fn row_height(font: &Font) -> f32 {
+    font.height() + TEXT_PAD.y * 2.0
+}
+
 impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
     fn overlay_update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
         self.handle_overlay(&app.input, &|r| app.mouse_over(r), msgq);
@@ -146,30 +178,33 @@ impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
         };
         r.fill_rect(header, fill);
         r.draw_rect(header, 1.0, self.border_color);
-        r.draw_text(header.pos + TEXT_PAD, self.shown_label(), self.text_color);
 
         let arrow = vec2(
-            header.pos.x + header.size.x - ROW_H * 0.5,
-            header.pos.y + ROW_H * 0.5,
+            header.pos.x + header.size.x - self.row_h * 0.5,
+            header.pos.y + self.row_h * 0.5,
         );
         let rotation = if self.open { -FRAC_PI_2 } else { FRAC_PI_2 };
-        r.fill_poly(arrow, 3, 5.0, rotation, self.text_color);
+        r.fill_poly(arrow, 3, self.row_h * 0.18, rotation, self.text_color);
 
-        if self.open {
-            r.set_draw_layer(10);
-            for (i, (label, _)) in self.options.iter().enumerate() {
-                let option_rect = self.option_rect(i);
-                let fill = if app.mouse_over(&option_rect) || self.selected == Some(i) {
-                    self.hover_color
-                } else {
-                    self.background_color
-                };
-                r.fill_rect(option_rect, fill);
-                r.draw_rect(option_rect, 1.0, self.border_color);
-                r.draw_text(option_rect.pos + TEXT_PAD, label, self.text_color);
+        with_font(r, Some(self.font_id), || {
+            r.draw_text(header.pos + TEXT_PAD, self.shown_label(), self.text_color);
+            if !self.open {
+                return;
             }
-            r.set_draw_layer(0);
-        }
+            r.with_draw_layer(10, || {
+                for (i, (label, _)) in self.options.iter().enumerate() {
+                    let option_rect = self.option_rect(i);
+                    let fill = if app.mouse_over(&option_rect) || self.selected == Some(i) {
+                        self.hover_color
+                    } else {
+                        self.background_color
+                    };
+                    r.fill_rect(option_rect, fill);
+                    r.draw_rect(option_rect, 1.0, self.border_color);
+                    r.draw_text(option_rect.pos + TEXT_PAD, label, self.text_color);
+                }
+            });
+        });
     }
 
     fn size(&self) -> Vec2 {
@@ -185,10 +220,26 @@ impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::test_util::{click_at, msgs, over};
+    use crate::{
+        registry::Handle,
+        render::text::{test_font, test_font_with_height},
+        ui::test_util::{click_at, msgs, over},
+    };
+
+    const ROW: f32 = 36.0;
 
     fn dropdown() -> Dropdown<u32> {
-        let mut d = Dropdown::new("Pick", 100.0, vec![("a", 10), ("b", 20), ("c", 30)]);
+        let options = [("a", 10), ("b", 20), ("c", 30)]
+            .map(|(s, m)| (s.to_string(), m))
+            .to_vec();
+        let font = test_font_with_height(Handle::for_tests(0), 24);
+        let mut d = Dropdown::measured(
+            "Pick".to_string(),
+            100.0,
+            options,
+            Handle::for_tests(1),
+            &font,
+        );
         d.layout(vec2(0.0, 0.0));
         d
     }
@@ -202,18 +253,32 @@ mod tests {
     }
 
     #[test]
+    fn rows_are_one_line_of_the_font_with_padding_above_and_below() {
+        assert_eq!(row_height(&test_font(Handle::for_tests(0))), 28.0);
+        assert_eq!(
+            row_height(&test_font_with_height(Handle::for_tests(0), 24)),
+            ROW
+        );
+    }
+
+    #[test]
+    fn it_keeps_the_font_it_was_made_with() {
+        assert_eq!(dropdown().font_id, Handle::for_tests(1));
+    }
+
+    #[test]
     fn it_only_reports_the_header_to_layout() {
         let d = dropdown();
-        assert_eq!(Widget::<u32>::size(&d), vec2(100.0, ROW_H));
+        assert_eq!(Widget::<u32>::size(&d), vec2(100.0, ROW));
     }
 
     #[test]
     fn options_stack_under_the_header() {
         let mut d = dropdown();
         d.layout(vec2(5.0, 50.0));
-        assert_eq!(d.option_rect(0), Rectangle::new(5.0, 78.0, 100.0, ROW_H));
-        assert_eq!(d.option_rect(2), Rectangle::new(5.0, 134.0, 100.0, ROW_H));
-        assert_eq!(d.menu_rect(), Rectangle::new(5.0, 78.0, 100.0, ROW_H * 3.0));
+        assert_eq!(d.option_rect(0), Rectangle::new(5.0, 86.0, 100.0, ROW));
+        assert_eq!(d.option_rect(2), Rectangle::new(5.0, 158.0, 100.0, ROW));
+        assert_eq!(d.menu_rect(), Rectangle::new(5.0, 86.0, 100.0, ROW * 3.0));
     }
 
     #[test]
@@ -235,7 +300,7 @@ mod tests {
     fn picking_an_option_selects_it_sends_its_message_and_closes() {
         let mut d = dropdown();
         click(&mut d, 10.0, 10.0);
-        assert_eq!(click(&mut d, 10.0, ROW_H * 2.5), (vec![20], true));
+        assert_eq!(click(&mut d, 10.0, ROW * 2.5), (vec![20], true));
         assert!(!d.is_open());
         assert_eq!(d.selected_index(), Some(1));
         assert_eq!(d.shown_label(), "b");
@@ -253,7 +318,7 @@ mod tests {
     #[test]
     fn options_ignore_clicks_while_closed() {
         let mut d = dropdown();
-        assert_eq!(click(&mut d, 10.0, ROW_H * 1.5), (vec![], false));
+        assert_eq!(click(&mut d, 10.0, ROW * 1.5), (vec![], false));
         assert_eq!(d.selected_index(), None);
     }
 
@@ -261,7 +326,7 @@ mod tests {
     fn a_click_something_else_took_leaves_it_alone() {
         let mut d = dropdown();
         click(&mut d, 10.0, 10.0);
-        let input = click_at(10.0, ROW_H * 1.5);
+        let input = click_at(10.0, ROW * 1.5);
         input.consume_click();
         let mut q = MsgQueue::new();
         d.handle_overlay(&input, &over(&input), &mut q);

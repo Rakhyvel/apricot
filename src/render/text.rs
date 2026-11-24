@@ -43,6 +43,10 @@ impl Font {
         self.table.measure(text)
     }
 
+    pub fn height(&self) -> f32 {
+        self.table.height as f32
+    }
+
     /// Lays out `text` starting at the origin, calling `place` with where each glyph goes and the
     /// part of the font's image that holds it. Returns the size of the whole block of text
     pub(crate) fn layout(&self, text: &str, mut place: impl FnMut(Vec2, Rectangle)) -> Vec2 {
@@ -280,6 +284,16 @@ pub(crate) fn test_font(cache_texture: TextureId) -> Font {
 }
 
 #[cfg(test)]
+pub(crate) fn test_font_with_height(cache_texture: TextureId, height: usize) -> Font {
+    let mut table = test_table();
+    table.height = height;
+    Font {
+        cache_texture,
+        table,
+    }
+}
+
+#[cfg(test)]
 fn test_table() -> GlyphTable {
     let mut glyphs = [Glyph::default(); ASCII_NUM_PRINTABLE_CHARS];
     for (i, glyph) in glyphs.iter_mut().enumerate() {
@@ -363,6 +377,14 @@ mod tests {
     fn a_font_measures_with_its_table() {
         let font = test_font(Handle::for_tests(0));
         assert_eq!(font.measure("a\nbc"), vec2(20.0, 36.0));
+    }
+
+    #[test]
+    fn a_font_is_as_tall_as_one_line_of_its_text() {
+        assert_eq!(test_font(Handle::for_tests(0)).height(), 16.0);
+        let tall = test_font_with_height(Handle::for_tests(0), 24);
+        assert_eq!(tall.height(), 24.0);
+        assert_eq!(tall.measure("ab"), vec2(20.0, 24.0));
     }
 
     #[test]

@@ -1,3 +1,5 @@
+// TODO: Been seeing on X that some UI libs hash the widgets based on their position and size and stuff, something to look into? How would it help?
+
 pub mod anchor;
 pub mod button;
 pub mod container;

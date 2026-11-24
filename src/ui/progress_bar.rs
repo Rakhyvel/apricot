@@ -61,8 +61,8 @@ impl ProgressBar {
         self
     }
 
-    pub fn progress(self, progress: f32) -> Self {
-        self.progress.set(progress);
+    pub fn progress(mut self, progress: f32) -> Self {
+        self.progress = Rc::new(Cell::new(progress));
         self
     }
 
@@ -144,6 +144,26 @@ mod tests {
         assert_eq!(b.filled_rect().size.x, 50.0);
         src.set(0.1);
         assert!((b.filled_rect().size.x - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn setting_a_progress_after_binding_leaves_the_shared_cell_alone() {
+        let src = Rc::new(Cell::new(0.5));
+        let b = ProgressBar::new(vec2(100.0, 10.0))
+            .bind(src.clone())
+            .progress(0.3);
+        assert_eq!(src.get(), 0.5);
+        assert!((b.filled_rect().size.x - 30.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn binding_after_setting_a_progress_follows_the_shared_cell() {
+        let src = Rc::new(Cell::new(0.5));
+        let b = ProgressBar::new(vec2(100.0, 10.0))
+            .progress(0.3)
+            .bind(src.clone());
+        assert_eq!(src.get(), 0.5);
+        assert_eq!(b.filled_rect().size.x, 50.0);
     }
 
     #[test]

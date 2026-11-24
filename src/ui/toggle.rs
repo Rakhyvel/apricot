@@ -6,11 +6,11 @@ use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     input::Input,
-    render::assets::FontId,
+    render::{assets::FontId, text::Font, RenderContext},
     ui::{
         msg::MsgQueue,
         style::Style,
-        widget::{measure_text, with_font, Widget},
+        widget::{with_font, Widget},
     },
 };
 
@@ -26,7 +26,7 @@ pub struct Toggle<Msg> {
     active: bool,
     active_src: Option<Rc<Cell<bool>>>, // whether it accepts clicks
     on_toggle: Option<Msg>,
-    font_id: Option<FontId>,
+    font_id: FontId,
     text_color: Vec4,
     disabled_text_color: Vec4,
     on_color: Vec4,
@@ -37,17 +37,22 @@ pub struct Toggle<Msg> {
 }
 
 impl<Msg> Toggle<Msg> {
-    pub fn new(label: impl Into<String>) -> Self {
+    pub fn new(label: impl Into<String>, font: FontId, renderer: &RenderContext) -> Self {
+        Self::measured(label.into(), font, &renderer.get_font_from_id(font))
+    }
+
+    fn measured(label: String, font_id: FontId, font: &Font) -> Self {
+        let text_size = font.measure(&label);
         let mut retval = Self {
             rect: Rectangle::default(),
-            text_size: Vec2::zeros(),
-            label: label.into(),
+            text_size,
+            label,
             hovered: false,
             state: Rc::new(Cell::new(false)),
             active: true,
             active_src: None,
             on_toggle: None,
-            font_id: None,
+            font_id,
             text_color: Vec4::zeros(),
             disabled_text_color: Vec4::zeros(),
             on_color: Vec4::zeros(),
@@ -55,18 +60,12 @@ impl<Msg> Toggle<Msg> {
             on_border: Vec4::zeros(),
             off_border: Vec4::zeros(),
         };
-        retval.fit(Vec2::zeros());
+        retval.fit(text_size);
         retval
     }
 
     pub fn bind(mut self, state: Rc<Cell<bool>>) -> Self {
         self.state = state;
-        self
-    }
-
-    pub fn font(mut self, font_id: FontId, app: &App) -> Self {
-        self.font_id = Some(font_id);
-        self.fit(measure_text(&app.renderer, self.font_id, &self.label));
         self
     }
 
@@ -157,7 +156,7 @@ impl<Msg: Clone + 'static> Widget<Msg> for Toggle<Msg> {
 
         let text_pos =
             self.rect.pos + vec2(0.0, ((self.rect.size.y - self.text_size.y) * 0.5).floor());
-        with_font(r, self.font_id, || {
+        with_font(r, Some(self.font_id), || {
             r.draw_text(text_pos, &self.label, text_color)
         });
 
@@ -183,18 +182,29 @@ impl<Msg: Clone + 'static> Widget<Msg> for Toggle<Msg> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::{
-        style::STYLE,
-        test_util::{click_at, msgs, over},
+    use crate::{
+        registry::Handle,
+        render::text::test_font,
+        ui::{
+            style::STYLE,
+            test_util::{click_at, msgs, over},
+        },
     };
+
+    fn measured(label: &str) -> Toggle<u32> {
+        Toggle::measured(
+            label.to_string(),
+            Handle::for_tests(1),
+            &test_font(Handle::for_tests(0)),
+        )
+    }
 
     fn toggle() -> (Toggle<u32>, Rc<Cell<bool>>) {
         let state = Rc::new(Cell::new(false));
-        let mut t = Toggle::new("Sound")
+        let mut t = measured("Sound")
             .bind(state.clone())
             .on_toggle(1)
             .use_style(&STYLE);
-        t.fit(vec2(52.0, 30.0));
         t.layout(vec2(10.0, 10.0));
         (t, state)
     }
@@ -207,24 +217,32 @@ mod tests {
     }
 
     #[test]
-    fn it_fits_the_label_then_the_track() {
+    fn a_new_toggle_takes_up_room_for_its_label_then_the_track() {
         let (t, _) = toggle();
+        assert_eq!(Widget::<u32>::size(&t), vec2(98.0, TRACK_H));
+        assert_eq!(t.track_rect(), Rectangle::new(68.0, 10.0, TRACK_W, TRACK_H));
+        assert_eq!(t.font_id, Handle::for_tests(1));
+    }
+
+    #[test]
+    fn a_label_taller_than_the_track_centers_the_track_beside_it() {
+        let (mut t, _) = toggle();
+        t.fit(vec2(52.0, 30.0));
         assert_eq!(Widget::<u32>::size(&t), vec2(100.0, 30.0));
         assert_eq!(t.track_rect(), Rectangle::new(70.0, 16.0, TRACK_W, TRACK_H));
     }
 
     #[test]
-    fn without_a_font_it_is_just_the_track() {
-        let t: Toggle<u32> = Toggle::new("x");
-        assert_eq!(Widget::<u32>::size(&t), vec2(TRACK_W, TRACK_H));
+    fn an_empty_label_is_just_the_track() {
+        assert_eq!(Widget::<u32>::size(&measured("")), vec2(TRACK_W, TRACK_H));
     }
 
     #[test]
     fn the_knob_slides_over_when_the_state_is_on() {
         let (t, state) = toggle();
-        assert_eq!(t.knob_rect().pos.x, 70.0);
+        assert_eq!(t.knob_rect().pos.x, 68.0);
         state.set(true);
-        assert_eq!(t.knob_rect().pos.x, 70.0 + TRACK_W - TRACK_H);
+        assert_eq!(t.knob_rect().pos.x, 68.0 + TRACK_W - TRACK_H);
     }
 
     #[test]

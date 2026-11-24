@@ -8,9 +8,8 @@ use crate::{
     input::Input,
     render::{assets::FontId, text::Font, RenderContext},
     ui::{
-        msg::MsgQueue,
         style::Style,
-        widget::{with_font, Widget},
+        widget::{with_font, MsgQueue, Widget},
     },
 };
 

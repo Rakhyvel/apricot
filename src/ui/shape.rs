@@ -4,7 +4,7 @@ use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     render::assets::MeshId,
-    ui::{msg::MsgQueue, widget::Widget},
+    ui::widget::{MsgQueue, Widget},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq)]

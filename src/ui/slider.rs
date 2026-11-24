@@ -6,7 +6,10 @@ use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     input::{Input, MouseButton},
-    ui::{msg::MsgQueue, style::Style, widget::Widget},
+    ui::{
+        style::Style,
+        widget::{MsgQueue, Widget},
+    },
 };
 
 const TRACK: f32 = 4.0;

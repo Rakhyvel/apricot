@@ -5,8 +5,7 @@ use crate::{
     geometry::rectangle::Rectangle,
     ui::{
         anchor::AnchorPoint,
-        msg::MsgQueue,
-        widget::{window_size, Widget},
+        widget::{window_size, MsgQueue, Widget},
     },
 };
 

@@ -6,10 +6,7 @@ use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     render::{assets::FontId, text::Font, RenderContext},
-    ui::{
-        msg::MsgQueue,
-        widget::{with_font, Widget},
-    },
+    ui::widget::{with_font, MsgQueue, Widget},
 };
 
 /// A bit of text

@@ -5,7 +5,10 @@ use nalgebra_glm::{vec4, Vec2, Vec4};
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    ui::{msg::MsgQueue, style::Style, widget::Widget},
+    ui::{
+        style::Style,
+        widget::{MsgQueue, Widget},
+    },
 };
 
 pub struct ProgressBar {

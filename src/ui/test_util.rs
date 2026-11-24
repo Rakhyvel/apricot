@@ -10,7 +10,7 @@ use crate::{
         test_events::{motion, mouse_down, mouse_up, run_tick},
         Input,
     },
-    ui::{msg::MsgQueue, widget::Widget},
+    ui::widget::{MsgQueue, Widget},
 };
 
 pub(crate) struct Stub {

@@ -3,7 +3,7 @@ use nalgebra_glm::{vec2, Vec2, Vec4};
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    ui::{msg::MsgQueue, widget::Widget},
+    ui::widget::{MsgQueue, Widget},
 };
 
 /// How widgets are stacked
@@ -324,7 +324,7 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use super::*;
-    use crate::ui::{hrule::HRule, test_util::Stub};
+    use crate::ui::{rule::Rule, test_util::Stub};
 
     type Positions = Vec<Rc<Cell<Vec2>>>;
 
@@ -526,7 +526,7 @@ mod tests {
     #[test]
     fn the_macro_boxes_mixed_widgets() {
         let (stub, pos) = Stub::new(10.0, 10.0);
-        let c: Container<u32> = crate::container![HRule::new(Vec4::zeros(), 2.0, 50.0), stub];
+        let c: Container<u32> = crate::container![Rule::horizontal(Vec4::zeros(), 2.0, 50.0), stub];
         assert_eq!(c.children.len(), 2);
         assert_eq!(pos.get(), vec2(8.0, 18.0));
         assert_eq!(c.size(), vec2(66.0, 36.0));

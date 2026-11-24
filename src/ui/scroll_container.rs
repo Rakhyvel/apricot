@@ -3,7 +3,7 @@ use nalgebra_glm::Vec2;
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    ui::{msg::MsgQueue, widget::Widget},
+    ui::widget::{MsgQueue, Widget},
 };
 
 const SCROLL_SENSITIVITY: f32 = 50.0;

@@ -4,10 +4,7 @@ use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     input::MouseButton,
-    ui::{
-        msg::MsgQueue,
-        widget::{window_size, Widget},
-    },
+    ui::widget::{window_size, MsgQueue, Widget},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

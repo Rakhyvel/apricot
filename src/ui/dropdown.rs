@@ -1,6 +1,4 @@
-use std::f32::consts::FRAC_PI_2;
-
-use nalgebra_glm::{vec2, vec4, Vec2, Vec4};
+use nalgebra_glm::{vec4, Vec2, Vec4};
 
 use crate::{
     app::App,
@@ -8,9 +6,9 @@ use crate::{
     input::Input,
     render::{assets::FontId, text::Font, RenderContext},
     ui::{
-        msg::MsgQueue,
+        icon::{draw_icon, Icon},
         style::Style,
-        widget::{with_font, Widget},
+        widget::{with_font, MsgQueue, Widget},
     },
 };
 
@@ -101,6 +99,15 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
         )
     }
 
+    fn arrow_rect(&self) -> Rectangle {
+        Rectangle::new(
+            self.rect.pos.x + self.rect.size.x - self.row_h,
+            self.rect.pos.y,
+            self.row_h,
+            self.row_h,
+        )
+    }
+
     fn menu_rect(&self) -> Rectangle {
         Rectangle::new(
             self.rect.pos.x,
@@ -171,12 +178,12 @@ impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
         r.fill_rect(header, fill);
         r.draw_rect(header, 1.0, self.border_color);
 
-        let arrow = vec2(
-            header.pos.x + header.size.x - self.row_h * 0.5,
-            header.pos.y + self.row_h * 0.5,
-        );
-        let rotation = if self.open { -FRAC_PI_2 } else { FRAC_PI_2 };
-        r.fill_poly(arrow, 3, self.row_h * 0.18, rotation, self.text_color);
+        let arrow = if self.open {
+            Icon::ChevronUp
+        } else {
+            Icon::ChevronDown
+        };
+        draw_icon(r, arrow, &self.arrow_rect(), self.text_color);
 
         with_font(r, Some(self.font_id), || {
             r.draw_text(header.pos + TEXT_PAD, self.shown_label(), self.text_color);
@@ -217,6 +224,7 @@ mod tests {
         render::text::{test_font, test_font_with_height},
         ui::test_util::{click_at, msgs, over},
     };
+    use nalgebra_glm::vec2;
 
     const ROW: f32 = 36.0;
 
@@ -271,6 +279,13 @@ mod tests {
         assert_eq!(d.option_rect(0), Rectangle::new(5.0, 86.0, 100.0, ROW));
         assert_eq!(d.option_rect(2), Rectangle::new(5.0, 158.0, 100.0, ROW));
         assert_eq!(d.menu_rect(), Rectangle::new(5.0, 86.0, 100.0, ROW * 3.0));
+    }
+
+    #[test]
+    fn the_arrow_sits_in_a_square_at_the_right_end_of_the_header() {
+        let mut d = dropdown();
+        d.layout(vec2(5.0, 50.0));
+        assert_eq!(d.arrow_rect(), Rectangle::new(69.0, 50.0, ROW, ROW));
     }
 
     #[test]

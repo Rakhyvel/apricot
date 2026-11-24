@@ -9,8 +9,8 @@ use apricot::{
     error::Error,
     render::assets::FontId,
     ui::{
-        recv_msgs, Align, Anchor, AnchorPoint, Button, Container, Dropdown, Flow, HRule, Icon,
-        Label, Modal, ProgressBar, ScrollContainer, Shape, Slider, Toggle, VRule, Widget, STYLE,
+        recv_msgs, Align, Anchor, AnchorPoint, Button, Container, Dropdown, Flow, Icon, Label,
+        Modal, ProgressBar, Rule, ScrollContainer, Shape, Slider, Toggle, Widget, STYLE,
     },
 };
 use nalgebra_glm::{vec2, vec4, Vec2, Vec4};
@@ -91,12 +91,15 @@ impl Demo {
         )?;
 
         let mut demo = Self {
-            panel: Anchor::new(HRule::new(Vec4::zeros(), 0.0, 0.0), AnchorPoint::TopLeft),
+            panel: Anchor::new(
+                Rule::horizontal(Vec4::zeros(), 0.0, 0.0),
+                AnchorPoint::TopLeft,
+            ),
             hud: Anchor::new(
-                HRule::new(Vec4::zeros(), 0.0, 0.0),
+                Rule::horizontal(Vec4::zeros(), 0.0, 0.0),
                 AnchorPoint::BottomRight,
             ),
-            about: Modal::new(HRule::new(Vec4::zeros(), 0.0, 0.0)),
+            about: Modal::new(Rule::horizontal(Vec4::zeros(), 0.0, 0.0)),
             clicks: 0,
             clicks_text: text("Clicked 0 times"),
             playing: true,
@@ -131,7 +134,7 @@ impl Demo {
         let label = |s: &str| Label::new(s, font, &app.renderer).color(STYLE.text);
         let bound =
             |t: &Text| Label::bound(t.clone(), font, &app.renderer).color(STYLE.text_secondary);
-        let rule = || HRule::new(STYLE.border_subtle, 1.0, PANEL_W);
+        let rule = || Rule::horizontal(STYLE.border_subtle, 1.0, PANEL_W);
         let pad = vec2(12.0, 6.0);
 
         let title = row(container![
@@ -232,7 +235,7 @@ impl Demo {
             volume,
             swatch,
             rule(),
-            label("Event log (scroll me)").color(STYLE.text_secondary),
+            label("Event Log").color(STYLE.text_secondary),
             log,
             footer,
         ]
@@ -247,8 +250,8 @@ impl Demo {
     fn build_hud(&self, app: &App, font: FontId) -> Anchor<Msg> {
         let hud = row(container![
             Label::bound(self.fps_text.clone(), font, &app.renderer).color(STYLE.positive),
-            VRule::new(STYLE.border, 1.0, 16.0),
-            Label::new("<- VRule", font, &app.renderer).color(STYLE.text_secondary),
+            Rule::vertical(STYLE.border, 1.0, 16.0),
+            Label::new("<- Rule::vertical", font, &app.renderer).color(STYLE.text_secondary),
         ])
         .padding(vec2(10.0, 6.0))
         .background_color(STYLE.surface_deep)

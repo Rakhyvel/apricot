@@ -10,3 +10,4 @@ pub mod opengl;
 pub mod registry;
 pub mod render;
 pub mod terrain;
+pub mod ui;

@@ -25,5 +25,7 @@ obj-rs = "0.7.4"
 # For time, lol
 chrono = "0.4"
 
+lazy_static = "*"
+
 thiserror = "2"
 log = "0.4"

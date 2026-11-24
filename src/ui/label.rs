@@ -1,83 +1,50 @@
-use std::{cell::RefCell, rc::Rc};
-
-use nalgebra_glm::{vec4, Vec2, Vec4};
+use nalgebra_glm::{Vec2, Vec4};
 
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     render::{assets::FontId, text::Font, RenderContext},
-    ui::widget::{with_font, MsgQueue, Widget},
+    ui::{
+        bind::{Bound, BoundText},
+        style::STYLE,
+        widget::{with_font, MsgQueue, Widget},
+    },
 };
 
 /// A bit of text
 pub struct Label {
     rect: Rectangle,
-    source: Option<Rc<RefCell<String>>>,
-    label: String,
-    color: Vec4,
-    color_source: Option<Rc<RefCell<Vec4>>>,
+    text: BoundText,
+    color: Bound<Vec4>,
     font_id: FontId,
 }
 
 impl Label {
     /// Creates a label
-    pub fn new(label: impl Into<String>, font: FontId, renderer: &RenderContext) -> Self {
-        Self::measured(label.into(), font, &renderer.get_font_from_id(font))
+    pub fn new(text: impl Into<BoundText>, font: FontId, renderer: &RenderContext) -> Self {
+        Self::measured(text.into(), font, &renderer.get_font_from_id(font))
     }
 
-    pub fn bound(source: Rc<RefCell<String>>, font: FontId, renderer: &RenderContext) -> Self {
-        // ...to fall in love...
-        Self::measured_bound(source, font, &renderer.get_font_from_id(font))
-    }
-
-    fn measured(label: String, font_id: FontId, font: &Font) -> Self {
+    fn measured(text: BoundText, font_id: FontId, font: &Font) -> Self {
         Self {
             rect: Rectangle {
                 pos: Vec2::zeros(),
-                size: font.measure(&label),
+                size: font.measure(text.as_str()),
             },
-            source: None,
-            label,
-            color: vec4(1.0, 1.0, 1.0, 1.0),
-            color_source: None,
+            text,
+            color: Bound::Fixed(STYLE.text),
             font_id,
         }
     }
 
-    fn measured_bound(source: Rc<RefCell<String>>, font_id: FontId, font: &Font) -> Self {
-        let mut label = Self::measured(source.borrow().clone(), font_id, font);
-        label.source = Some(source);
-        label
-    }
-
-    pub fn color(mut self, color: Vec4) -> Self {
-        self.color = color;
+    pub fn color(mut self, color: impl Into<Bound<Vec4>>) -> Self {
+        self.color = color.into();
         self
-    }
-
-    pub fn bind_color(mut self, color_source: Rc<RefCell<Vec4>>) -> Self {
-        self.color_source = Some(color_source);
-        self
-    }
-
-    fn sync(&mut self) -> bool {
-        if let Some(color_source) = &self.color_source {
-            self.color = *color_source.borrow();
-        }
-        let Some(src) = &self.source else {
-            return false;
-        };
-        let s = src.borrow();
-        if *s == self.label {
-            return false;
-        }
-        self.label.clone_from(&s);
-        true
     }
 
     fn sync_and_refit(&mut self, font: &Font) {
-        if self.sync() {
-            self.rect.size = font.measure(&self.label);
+        if self.text.refresh() {
+            self.rect.size = font.measure(self.text.as_str());
         }
     }
 }
@@ -90,7 +57,7 @@ impl<Msg: Clone + 'static> Widget<Msg> for Label {
     fn render(&self, app: &App) {
         with_font(&app.renderer, Some(self.font_id), || {
             app.renderer
-                .draw_text(self.rect.pos, &self.label, self.color)
+                .draw_text(self.rect.pos, self.text.as_str(), self.color.get())
         });
     }
 
@@ -105,28 +72,28 @@ impl<Msg: Clone + 'static> Widget<Msg> for Label {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
+
     use super::*;
     use crate::{registry::Handle, render::text::test_font};
-    use nalgebra_glm::vec2;
+    use nalgebra_glm::{vec2, vec4};
 
     fn font() -> Font {
         test_font(Handle::for_tests(0))
     }
 
-    fn label(text: &str) -> Label {
-        Label::measured(text.to_string(), Handle::for_tests(1), &font())
-    }
-
-    fn bound(src: &Rc<RefCell<String>>) -> Label {
-        Label::measured_bound(src.clone(), Handle::for_tests(1), &font())
+    fn label(text: impl Into<BoundText>) -> Label {
+        Label::measured(text.into(), Handle::for_tests(1), &font())
     }
 
     #[test]
-    fn a_plain_label_never_changes() {
-        let mut l = label("hi").color(vec4(1.0, 0.0, 0.0, 1.0));
-        assert!(!l.sync());
-        assert_eq!(l.label, "hi");
-        assert_eq!(l.color, vec4(1.0, 0.0, 0.0, 1.0));
+    fn a_new_label_starts_in_the_default_text_color() {
+        assert_eq!(label("hi").color.get(), STYLE.text);
+        let l = label("hi").color(vec4(1.0, 0.0, 0.0, 1.0));
+        assert_eq!(l.color.get(), vec4(1.0, 0.0, 0.0, 1.0));
     }
 
     #[test]
@@ -141,38 +108,26 @@ mod tests {
     }
 
     #[test]
-    fn a_bound_label_picks_up_new_text() {
-        let src = Rc::new(RefCell::new("one".to_string()));
-        let mut l = bound(&src);
-        assert_eq!(l.label, "one");
-        assert!(!l.sync());
-        *src.borrow_mut() = "two".into();
-        assert!(l.sync());
-        assert_eq!(l.label, "two");
-        assert!(!l.sync());
-    }
-
-    #[test]
     fn a_bound_label_is_sized_to_its_text_and_resized_when_it_changes() {
         let src = Rc::new(RefCell::new("ab".to_string()));
-        let mut l = bound(&src);
+        let mut l = label(src.clone());
+        assert_eq!(l.text.as_str(), "ab");
         assert_eq!(Widget::<u32>::size(&l), vec2(20.0, 16.0));
         *src.borrow_mut() = "abcd".into();
         l.sync_and_refit(&font());
+        assert_eq!(l.text.as_str(), "abcd");
         assert_eq!(Widget::<u32>::size(&l), vec2(40.0, 16.0));
         l.sync_and_refit(&font());
         assert_eq!(Widget::<u32>::size(&l), vec2(40.0, 16.0));
     }
 
     #[test]
-    fn a_bound_color_is_picked_up_every_time() {
-        let src = Rc::new(RefCell::new(vec4(0.0, 1.0, 0.0, 1.0)));
-        let mut l = label("x").bind_color(src.clone());
-        l.sync();
-        assert_eq!(l.color, vec4(0.0, 1.0, 0.0, 1.0));
-        *src.borrow_mut() = vec4(0.0, 0.0, 1.0, 0.5);
-        assert!(!l.sync());
-        assert_eq!(l.color, vec4(0.0, 0.0, 1.0, 0.5));
+    fn a_bound_color_is_read_straight_from_its_source() {
+        let src = Rc::new(Cell::new(vec4(0.0, 1.0, 0.0, 1.0)));
+        let l = label("x").color(src.clone());
+        assert_eq!(l.color.get(), vec4(0.0, 1.0, 0.0, 1.0));
+        src.set(vec4(0.0, 0.0, 1.0, 0.5));
+        assert_eq!(l.color.get(), vec4(0.0, 0.0, 1.0, 0.5));
     }
 
     #[test]

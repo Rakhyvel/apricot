@@ -2,6 +2,8 @@ use std::sync::LazyLock;
 
 use nalgebra_glm::{vec4, Vec4};
 
+use crate::{geometry::rectangle::Rectangle, render::RenderContext};
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
     // Backgrounds
@@ -28,6 +30,40 @@ pub struct Style {
     pub positive: Vec4,
     pub warning: Vec4,
     pub negative: Vec4,
+}
+
+pub(crate) const CLEAR: Vec4 = Vec4::new(0.0, 0.0, 0.0, 0.0);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Border {
+    pub color: Vec4,
+    pub width: f32,
+}
+
+impl Border {
+    pub fn new(color: Vec4, width: f32) -> Self {
+        Self { color, width }
+    }
+
+    pub(crate) fn draw(self, renderer: &RenderContext, rect: Rectangle) {
+        renderer.draw_rect(rect, self.width, self.color);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    pub fill: Vec4,
+    pub text: Vec4,
+    pub border: Option<Border>,
+}
+
+impl Look {
+    pub(crate) fn draw_box(&self, renderer: &RenderContext, rect: Rectangle) {
+        renderer.fill_rect(rect, self.fill);
+        if let Some(border) = self.border {
+            border.draw(renderer, rect);
+        }
+    }
 }
 
 const C: f32 = 1.0;

@@ -22,25 +22,35 @@ pub struct Shape {
 }
 
 impl Shape {
-    pub fn new(size: Vec2, mesh: MeshId, rotation: f32, color: Vec4, radius: f32) -> Self {
-        Self::with_outline(size, Outline::Mesh(mesh), rotation, color, radius)
+    pub fn new(size: Vec2, mesh: MeshId, color: Vec4) -> Self {
+        Self::with_outline(size, Outline::Mesh(mesh), color)
     }
 
-    pub fn poly(size: Vec2, sides: u32, rotation: f32, color: Vec4, radius: f32) -> Self {
-        Self::with_outline(size, Outline::Poly(sides), rotation, color, radius)
+    pub fn poly(size: Vec2, sides: u32, color: Vec4) -> Self {
+        Self::with_outline(size, Outline::Poly(sides), color)
     }
 
-    fn with_outline(size: Vec2, outline: Outline, rotation: f32, color: Vec4, radius: f32) -> Self {
+    fn with_outline(size: Vec2, outline: Outline, color: Vec4) -> Self {
         Self {
             rect: Rectangle {
                 pos: Vec2::zeros(),
                 size,
             },
             outline,
-            rotation,
+            rotation: 0.0,
             color,
-            radius,
+            radius: size.min() * 0.5,
         }
+    }
+
+    pub fn rotation(mut self, rotation: f32) -> Self {
+        self.rotation = rotation;
+        self
+    }
+
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radius = radius;
+        self
     }
 
     fn center(&self) -> Vec2 {
@@ -80,17 +90,25 @@ mod tests {
 
     #[test]
     fn it_is_drawn_around_the_middle_of_its_box() {
-        let mut s = Shape::poly(vec2(40.0, 20.0), 6, 0.0, vec4(1.0, 1.0, 1.0, 1.0), 8.0);
+        let mut s = Shape::poly(vec2(40.0, 20.0), 6, vec4(1.0, 1.0, 1.0, 1.0)).radius(8.0);
         Widget::<u32>::layout(&mut s, vec2(100.0, 50.0));
         assert_eq!(s.center(), vec2(120.0, 60.0));
         assert_eq!(Widget::<u32>::size(&s), vec2(40.0, 20.0));
         assert_eq!(s.outline, Outline::Poly(6));
+        assert_eq!(s.radius, 8.0);
+    }
+
+    #[test]
+    fn it_fills_its_box_unrotated_unless_told_otherwise() {
+        let s = Shape::poly(vec2(40.0, 20.0), 3, vec4(1.0, 1.0, 1.0, 1.0));
+        assert_eq!(s.radius, 10.0);
+        assert_eq!(s.rotation, 0.0);
     }
 
     #[test]
     fn a_mesh_shape_keeps_its_mesh() {
         let mesh = Handle::for_tests(3);
-        let s = Shape::new(vec2(1.0, 1.0), mesh, 0.5, vec4(0.0, 0.0, 0.0, 1.0), 1.0);
+        let s = Shape::new(vec2(1.0, 1.0), mesh, vec4(0.0, 0.0, 0.0, 1.0)).rotation(0.5);
         assert_eq!(s.outline, Outline::Mesh(mesh));
         assert_eq!(s.rotation, 0.5);
     }

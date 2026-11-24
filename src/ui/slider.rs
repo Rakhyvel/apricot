@@ -1,13 +1,14 @@
 use std::{cell::Cell, marker::PhantomData, rc::Rc};
 
-use nalgebra_glm::{vec4, Vec2, Vec4};
+use nalgebra_glm::Vec2;
 
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     input::{Input, MouseButton},
     ui::{
-        style::Style,
+        bind::Bound,
+        style::{Look, Style, STYLE},
         widget::{MsgQueue, Widget},
     },
 };
@@ -16,42 +17,42 @@ const TRACK: f32 = 4.0;
 
 pub struct Slider<Msg> {
     rect: Rectangle,
-    value: Rc<Cell<f32>>, // normalized 0..1
+    value: Bound<f32>, // normalized 0..1
     dragging: bool,
     was_down: bool,
-    track_color: Vec4,
-    knob_color: Vec4,
+    track: Look,
+    knob: Look,
     _msg: PhantomData<Msg>,
 }
 
 impl<Msg> Slider<Msg> {
     pub fn new(size: Vec2, value: Rc<Cell<f32>>) -> Self {
+        let (track, knob) = looks(&STYLE);
         Self {
             rect: Rectangle {
                 pos: Vec2::zeros(),
                 size,
             },
-            value,
+            value: value.into(),
             dragging: false,
             was_down: false,
-            track_color: vec4(1.0, 1.0, 0.0, 1.0),
-            knob_color: vec4(1.0, 1.0, 0.0, 1.0),
+            track,
+            knob,
             _msg: PhantomData,
         }
     }
 
     pub fn use_style(mut self, style: &Style) -> Self {
-        self.track_color = style.border;
-        self.knob_color = style.accent;
+        (self.track, self.knob) = looks(style);
         self
     }
 
-    fn value_at(&self, pos: Vec2) -> f32 {
-        ((pos.x - self.rect.pos.x) / self.rect.size.x).clamp(0.0, 1.0)
+    fn fraction_at(&self, pos: Vec2) -> f32 {
+        (pos.x - self.rect.pos.x) / self.rect.size.x
     }
 
     fn knob_x(&self) -> f32 {
-        self.rect.pos.x + self.value.get().clamp(0.0, 1.0) * self.rect.size.x
+        self.rect.pos.x + self.value.unit() * self.rect.size.x
     }
 
     fn handle(&mut self, input: &Input, over: &dyn Fn(&Rectangle) -> bool) {
@@ -65,12 +66,21 @@ impl<Msg> Slider<Msg> {
         }
         let clicked = hovered && input.take_click();
         if self.dragging || clicked {
-            self.value.set(self.value_at(input.mouse_pos));
+            self.value.set_unit(self.fraction_at(input.mouse_pos));
         }
         if !down {
             self.dragging = false;
         }
     }
+}
+
+fn looks(style: &Style) -> (Look, Look) {
+    let plain = |fill| Look {
+        fill,
+        text: style.text,
+        border: None,
+    };
+    (plain(style.border), plain(style.accent))
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Slider<Msg> {
@@ -83,11 +93,11 @@ impl<Msg: Clone + 'static> Widget<Msg> for Slider<Msg> {
         let cy = self.rect.pos.y + self.rect.size.y * 0.5;
         r.fill_rect(
             Rectangle::new(self.rect.pos.x, cy - TRACK * 0.5, self.rect.size.x, TRACK),
-            self.track_color,
+            self.track.fill,
         );
         r.fill_rect(
             Rectangle::new(self.knob_x() - 3.0, cy - 8.0, 6.0, 16.0),
-            self.knob_color,
+            self.knob.fill,
         );
     }
 
@@ -130,13 +140,20 @@ mod tests {
     }
 
     #[test]
-    fn value_at_runs_zero_to_one_across_the_track_and_clamps() {
+    fn fraction_at_runs_zero_to_one_across_the_track() {
         let (s, _) = slider();
-        assert_eq!(s.value_at(vec2(100.0, 0.0)), 0.0);
-        assert_eq!(s.value_at(vec2(150.0, 0.0)), 0.25);
-        assert_eq!(s.value_at(vec2(300.0, 0.0)), 1.0);
-        assert_eq!(s.value_at(vec2(0.0, 0.0)), 0.0);
-        assert_eq!(s.value_at(vec2(900.0, 0.0)), 1.0);
+        assert_eq!(s.fraction_at(vec2(100.0, 0.0)), 0.0);
+        assert_eq!(s.fraction_at(vec2(150.0, 0.0)), 0.25);
+        assert_eq!(s.fraction_at(vec2(300.0, 0.0)), 1.0);
+        assert_eq!(s.fraction_at(vec2(0.0, 0.0)), -0.5);
+        assert_eq!(s.fraction_at(vec2(900.0, 0.0)), 4.0);
+    }
+
+    #[test]
+    fn it_starts_from_the_default_style() {
+        let (s, _) = slider();
+        assert_eq!(s.track.fill, STYLE.border);
+        assert_eq!(s.knob.fill, STYLE.accent);
     }
 
     #[test]

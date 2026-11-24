@@ -3,7 +3,10 @@ use nalgebra_glm::{vec2, Vec2, Vec4};
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    ui::widget::{MsgQueue, Widget},
+    ui::{
+        style::Border,
+        widget::{MsgQueue, Widget},
+    },
 };
 
 /// How widgets are stacked
@@ -47,13 +50,35 @@ pub struct Container<Msg> {
     justify: Justify,
     /// Alignment on the perpendicular axis
     cross_align: Align,
-    fixed_width: bool,
-    fixed_height: bool,
+    width: Extent,
+    height: Extent,
     min_size: Vec2,
     padding: Vec2,
     gap: f32,
     background: Option<Vec4>,
-    border: Option<(Vec4, f32)>, // color, width TODO: make this a common struct?
+    border: Option<Border>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Extent {
+    Fit,
+    Fixed(f32),
+}
+
+impl Extent {
+    fn fixed(self) -> Option<f32> {
+        match self {
+            Extent::Fit => None,
+            Extent::Fixed(size) => Some(size),
+        }
+    }
+
+    fn resolve(self, content: f32, min: f32) -> f32 {
+        match self {
+            Extent::Fit => content.max(min),
+            Extent::Fixed(size) => size,
+        }
+    }
 }
 
 impl<Msg: Clone + 'static> Container<Msg> {
@@ -64,8 +89,8 @@ impl<Msg: Clone + 'static> Container<Msg> {
             flow: Flow::Vertical,
             justify: Justify::Start,
             cross_align: Align::Start,
-            fixed_width: false,
-            fixed_height: false,
+            width: Extent::Fit,
+            height: Extent::Fit,
             min_size: Vec2::zeros(),
             padding: vec2(8.0, 8.0),
             gap: 8.0,
@@ -95,23 +120,20 @@ impl<Msg: Clone + 'static> Container<Msg> {
     }
 
     pub fn fixed_size(mut self, size: Vec2) -> Self {
-        self.rect.size = size;
-        self.fixed_height = true;
-        self.fixed_width = true;
+        self.width = Extent::Fixed(size.x);
+        self.height = Extent::Fixed(size.y);
         self.layout(self.rect.pos);
         self
     }
 
     pub fn fixed_width(mut self, width: f32) -> Self {
-        self.rect.size.x = width;
-        self.fixed_width = true;
+        self.width = Extent::Fixed(width);
         self.layout(self.rect.pos);
         self
     }
 
     pub fn fixed_height(mut self, height: f32) -> Self {
-        self.rect.size.y = height;
-        self.fixed_height = true;
+        self.height = Extent::Fixed(height);
         self.layout(self.rect.pos);
         self
     }
@@ -140,7 +162,7 @@ impl<Msg: Clone + 'static> Container<Msg> {
     }
 
     pub fn border(mut self, color: Vec4, width: f32) -> Self {
-        self.border = Some((color, width));
+        self.border = Some(Border::new(color, width));
         self
     }
 
@@ -177,8 +199,8 @@ impl<Msg: Clone + 'static> Widget<Msg> for Container<Msg> {
             app.renderer.fill_rect(self.rect, color);
         }
 
-        if let Some((border_color, border_size)) = self.border {
-            app.renderer.draw_rect(self.rect, border_size, border_color);
+        if let Some(border) = self.border {
+            border.draw(&app.renderer, self.rect);
         }
 
         for child in self.children.iter() {
@@ -211,26 +233,15 @@ impl<Msg: Clone + 'static> Widget<Msg> for Container<Msg> {
             .fold(Vec2::zeros(), |acc, s| nalgebra_glm::max2(&acc, s));
         let additive_content_size = child_sizes.iter().fold(Vec2::zeros(), |acc, s| acc + *s);
 
-        let main_is_fixed = match self.flow {
-            Flow::Vertical => self.fixed_height,
-            Flow::Horizontal => self.fixed_width,
-        };
         let n = self.children.len() as f32;
-        let (main_size, additive_main) = match self.flow {
-            Flow::Vertical => (
-                self.rect.size.y - self.padding.y * 2.0,
-                additive_content_size.y,
-            ),
-            Flow::Horizontal => (
-                self.rect.size.x - self.padding.x * 2.0,
-                additive_content_size.x,
-            ),
+        let (main_fixed, main_padding, additive_main) = match self.flow {
+            Flow::Vertical => (self.height.fixed(), self.padding.y, additive_content_size.y),
+            Flow::Horizontal => (self.width.fixed(), self.padding.x, additive_content_size.x),
         };
         let gap = self.gap;
 
-        let (lead, between) = if !main_is_fixed {
-            (0.0, gap)
-        } else {
+        let (lead, between) = if let Some(main_fixed) = main_fixed {
+            let main_size = main_fixed - main_padding * 2.0;
             let leftover = (main_size - additive_main - gap * (n - 1.0)).max(0.0);
             match self.justify {
                 Justify::Start => (0.0, gap),
@@ -248,6 +259,8 @@ impl<Msg: Clone + 'static> Widget<Msg> for Container<Msg> {
                     }
                 }
             }
+        } else {
+            (0.0, gap)
         };
 
         let mut main_offset = lead;
@@ -255,20 +268,14 @@ impl<Msg: Clone + 'static> Widget<Msg> for Container<Msg> {
         for (child, child_size) in self.children.iter_mut().zip(child_sizes.iter()) {
             // Cross axis: how to position perpendicular to flow
             let cross_size_available = match self.flow {
-                Flow::Vertical => {
-                    if self.fixed_width {
-                        self.rect.size.x - self.padding.x * 2.0
-                    } else {
-                        max_content_size.x
-                    }
-                }
-                Flow::Horizontal => {
-                    if self.fixed_height {
-                        self.rect.size.y - self.padding.y * 2.0
-                    } else {
-                        max_content_size.y
-                    }
-                }
+                Flow::Vertical => self
+                    .width
+                    .fixed()
+                    .map_or(max_content_size.x, |w| w - self.padding.x * 2.0),
+                Flow::Horizontal => self
+                    .height
+                    .fixed()
+                    .map_or(max_content_size.y, |h| h - self.padding.y * 2.0),
             };
             let cross_child_size = match self.flow {
                 Flow::Vertical => child_size.x,
@@ -310,12 +317,12 @@ impl<Msg: Clone + 'static> Widget<Msg> for Container<Msg> {
             Flow::Horizontal => (main_extent, cross_extent),
         };
 
-        if !self.fixed_width {
-            self.rect.size.x = (extent_x + self.padding.x * 2.0).max(self.min_size.x);
-        }
-        if !self.fixed_height {
-            self.rect.size.y = (extent_y + self.padding.y * 2.0).max(self.min_size.y);
-        }
+        self.rect.size = vec2(
+            self.width
+                .resolve(extent_x + self.padding.x * 2.0, self.min_size.x),
+            self.height
+                .resolve(extent_y + self.padding.y * 2.0, self.min_size.y),
+        );
     }
 }
 
@@ -526,7 +533,8 @@ mod tests {
     #[test]
     fn the_macro_boxes_mixed_widgets() {
         let (stub, pos) = Stub::new(10.0, 10.0);
-        let c: Container<u32> = crate::container![Rule::horizontal(Vec4::zeros(), 2.0, 50.0), stub];
+        let c: Container<u32> = crate::container![Rule::horizontal(50.0).thickness(2.0), stub];
+
         assert_eq!(c.children.len(), 2);
         assert_eq!(pos.get(), vec2(8.0, 18.0));
         assert_eq!(c.size(), vec2(66.0, 36.0));

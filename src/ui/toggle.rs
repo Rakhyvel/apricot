@@ -8,7 +8,8 @@ use crate::{
     input::Input,
     render::{assets::FontId, text::Font, RenderContext},
     ui::{
-        style::Style,
+        bind::Bound,
+        style::{Border, Look, Style, STYLE},
         widget::{with_font, MsgQueue, Widget},
     },
 };
@@ -22,59 +23,47 @@ pub struct Toggle<Msg> {
     text_size: Vec2,
     label: String,
     state: Rc<Cell<bool>>, // what the switch shows
-    active: bool,
-    active_src: Option<Rc<Cell<bool>>>, // whether it accepts clicks
+    active: Bound<bool>,   // whether it accepts clicks
     on_toggle: Option<Msg>,
     font_id: FontId,
-    text_color: Vec4,
-    disabled_text_color: Vec4,
-    on_color: Vec4,
-    off_color: Vec4,
-    on_border: Vec4,
-    off_border: Vec4,
+    on: Look,
+    off: Look,
+    inactive_text: Vec4,
     hovered: bool,
 }
 
 impl<Msg> Toggle<Msg> {
-    pub fn new(label: impl Into<String>, font: FontId, renderer: &RenderContext) -> Self {
-        Self::measured(label.into(), font, &renderer.get_font_from_id(font))
+    pub fn new(
+        label: impl Into<String>,
+        state: Rc<Cell<bool>>,
+        font: FontId,
+        renderer: &RenderContext,
+    ) -> Self {
+        Self::measured(label.into(), state, font, &renderer.get_font_from_id(font))
     }
 
-    fn measured(label: String, font_id: FontId, font: &Font) -> Self {
+    fn measured(label: String, state: Rc<Cell<bool>>, font_id: FontId, font: &Font) -> Self {
         let text_size = font.measure(&label);
+        let (on, off, inactive_text) = looks(&STYLE);
         let mut retval = Self {
             rect: Rectangle::default(),
             text_size,
             label,
             hovered: false,
-            state: Rc::new(Cell::new(false)),
-            active: true,
-            active_src: None,
+            state,
+            active: Bound::Fixed(true),
             on_toggle: None,
             font_id,
-            text_color: Vec4::zeros(),
-            disabled_text_color: Vec4::zeros(),
-            on_color: Vec4::zeros(),
-            off_color: Vec4::zeros(),
-            on_border: Vec4::zeros(),
-            off_border: Vec4::zeros(),
+            on,
+            off,
+            inactive_text,
         };
         retval.fit(text_size);
         retval
     }
 
-    pub fn bind(mut self, state: Rc<Cell<bool>>) -> Self {
-        self.state = state;
-        self
-    }
-
     pub fn use_style(mut self, style: &Style) -> Self {
-        self.text_color = style.text;
-        self.disabled_text_color = style.text_disabled;
-        self.on_color = style.accent_surface;
-        self.off_color = style.surface;
-        self.on_border = style.accent;
-        self.off_border = style.border;
+        (self.on, self.off, self.inactive_text) = looks(style);
         self
     }
 
@@ -83,13 +72,8 @@ impl<Msg> Toggle<Msg> {
         self
     }
 
-    pub fn active(mut self, active: bool) -> Self {
-        self.active = active;
-        self
-    }
-
-    pub fn bound_active(mut self, active_src: Rc<Cell<bool>>) -> Self {
-        self.active_src = Some(active_src);
+    pub fn active(mut self, active: impl Into<Bound<bool>>) -> Self {
+        self.active = active.into();
         self
     }
 
@@ -97,6 +81,22 @@ impl<Msg> Toggle<Msg> {
         self.text_size = text_size;
         let gap = if text_size.x > 0.0 { LABEL_GAP } else { 0.0 };
         self.rect.size = vec2(TRACK_W + gap + text_size.x, TRACK_H.max(text_size.y));
+    }
+
+    fn look(&self) -> Look {
+        if self.state.get() {
+            self.on
+        } else {
+            self.off
+        }
+    }
+
+    fn text_color(&self) -> Vec4 {
+        if self.active.get() {
+            self.look().text
+        } else {
+            self.inactive_text
+        }
     }
 
     fn track_rect(&self) -> Rectangle {
@@ -119,6 +119,20 @@ impl<Msg> Toggle<Msg> {
     }
 }
 
+fn looks(style: &Style) -> (Look, Look, Vec4) {
+    let on = Look {
+        fill: style.accent_surface,
+        text: style.text,
+        border: Some(Border::new(style.accent, 1.0)),
+    };
+    let off = Look {
+        fill: style.surface,
+        text: style.text,
+        border: Some(Border::new(style.border, 1.0)),
+    };
+    (on, off, style.text_disabled)
+}
+
 impl<Msg: Clone> Toggle<Msg> {
     fn handle(
         &mut self,
@@ -126,12 +140,8 @@ impl<Msg: Clone> Toggle<Msg> {
         over: &dyn Fn(&Rectangle) -> bool,
         msgq: &mut MsgQueue<Msg>,
     ) {
-        if let Some(src) = &self.active_src {
-            self.active = src.get();
-        }
-
         self.hovered = over(&self.rect);
-        if self.hovered && input.take_click() && self.active {
+        if self.hovered && input.take_click() && self.active.get() {
             if let Some(msg) = &self.on_toggle {
                 msgq.push(msg.clone());
             }
@@ -146,12 +156,7 @@ impl<Msg: Clone + 'static> Widget<Msg> for Toggle<Msg> {
 
     fn render(&self, app: &App) {
         let r = &app.renderer;
-        let on = self.state.get();
-        let text_color = if self.active {
-            self.text_color
-        } else {
-            self.disabled_text_color
-        };
+        let text_color = self.text_color();
 
         let text_pos =
             self.rect.pos + vec2(0.0, ((self.rect.size.y - self.text_size.y) * 0.5).floor());
@@ -159,13 +164,7 @@ impl<Msg: Clone + 'static> Widget<Msg> for Toggle<Msg> {
             r.draw_text(text_pos, &self.label, text_color)
         });
 
-        let track = self.track_rect();
-        r.fill_rect(track, if on { self.on_color } else { self.off_color });
-        r.draw_rect(
-            track,
-            1.0,
-            if on { self.on_border } else { self.off_border },
-        );
+        self.look().draw_box(r, self.track_rect());
         r.fill_rect(self.knob_rect(), text_color);
     }
 
@@ -184,15 +183,13 @@ mod tests {
     use crate::{
         registry::Handle,
         render::text::test_font,
-        ui::{
-            style::STYLE,
-            test_util::{click_at, msgs, over},
-        },
+        ui::test_util::{click_at, msgs, over},
     };
 
-    fn measured(label: &str) -> Toggle<u32> {
+    fn measured(label: &str, state: Rc<Cell<bool>>) -> Toggle<u32> {
         Toggle::measured(
             label.to_string(),
+            state,
             Handle::for_tests(1),
             &test_font(Handle::for_tests(0)),
         )
@@ -200,10 +197,7 @@ mod tests {
 
     fn toggle() -> (Toggle<u32>, Rc<Cell<bool>>) {
         let state = Rc::new(Cell::new(false));
-        let mut t = measured("Sound")
-            .bind(state.clone())
-            .on_toggle(1)
-            .use_style(&STYLE);
+        let mut t = measured("Sound", state.clone()).on_toggle(1);
         t.layout(vec2(10.0, 10.0));
         (t, state)
     }
@@ -233,7 +227,8 @@ mod tests {
 
     #[test]
     fn an_empty_label_is_just_the_track() {
-        assert_eq!(Widget::<u32>::size(&measured("")), vec2(TRACK_W, TRACK_H));
+        let t = measured("", Rc::new(Cell::new(false)));
+        assert_eq!(Widget::<u32>::size(&t), vec2(TRACK_W, TRACK_H));
     }
 
     #[test]
@@ -242,6 +237,16 @@ mod tests {
         assert_eq!(t.knob_rect().pos.x, 68.0);
         state.set(true);
         assert_eq!(t.knob_rect().pos.x, 68.0 + TRACK_W - TRACK_H);
+    }
+
+    #[test]
+    fn its_track_follows_the_state_from_the_default_style() {
+        let (t, state) = toggle();
+        assert_eq!(t.look().fill, STYLE.surface);
+        assert_eq!(t.look().border, Some(Border::new(STYLE.border, 1.0)));
+        state.set(true);
+        assert_eq!(t.look().fill, STYLE.accent_surface);
+        assert_eq!(t.look().border, Some(Border::new(STYLE.accent, 1.0)));
     }
 
     #[test]
@@ -266,12 +271,14 @@ mod tests {
     }
 
     #[test]
-    fn bound_active_follows_its_source() {
+    fn a_bound_active_follows_its_source() {
         let src = Rc::new(Cell::new(false));
         let (t, _) = toggle();
-        let mut t = t.bound_active(src.clone());
+        let mut t = t.active(src.clone());
         assert_eq!(click(&mut t, 20.0, 20.0).0, []);
+        assert_eq!(t.text_color(), STYLE.text_disabled);
         src.set(true);
         assert_eq!(click(&mut t, 20.0, 20.0).0, [1]);
+        assert_eq!(t.text_color(), STYLE.text);
     }
 }

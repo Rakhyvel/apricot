@@ -1,12 +1,11 @@
-use std::{cell::Cell, rc::Rc};
-
-use nalgebra_glm::{vec4, Vec2, Vec4};
+use nalgebra_glm::{Vec2, Vec4};
 
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     ui::{
-        style::Style,
+        bind::Bound,
+        style::{Border, Look, Style, STYLE},
         widget::{MsgQueue, Widget},
     },
 };
@@ -14,61 +13,64 @@ use crate::{
 pub struct ProgressBar {
     rect: Rectangle,
     /// How filled the progress bar is, [0, 1]
-    progress: Rc<Cell<f32>>,
-    background_color: Vec4,
-    fill_color: Vec4,
-    border: Option<(Vec4, f32)>, // color, width TODO: border struct
-    filled_border: Option<(Vec4, f32)>, // color, width TODO: border struct
+    progress: Bound<f32>,
+    empty: Look,
+    filled: Look,
 }
 
 impl ProgressBar {
     pub fn new(size: Vec2) -> Self {
+        let (empty, filled) = looks(&STYLE);
         Self {
             rect: Rectangle {
                 pos: Vec2::zeros(),
                 size,
             },
-            progress: Rc::new(Cell::new(0.0)),
-            background_color: vec4(1.0, 0.0, 1.0, 1.0),
-            fill_color: vec4(1.0, 0.0, 1.0, 1.0),
-            border: None,
-            filled_border: None,
+            progress: Bound::Fixed(0.0),
+            empty,
+            filled,
         }
     }
 
     pub fn use_style(mut self, style: &Style) -> Self {
-        self.background_color = style.surface;
-        self.fill_color = style.accent_surface;
-        self.border = Some((style.border, 1.0));
-        self.filled_border = Some((style.accent, 1.0));
+        (self.empty, self.filled) = looks(style);
         self
     }
 
     pub fn background_color(mut self, background_color: Vec4) -> Self {
-        self.background_color = background_color;
+        self.empty.fill = background_color;
         self
     }
 
     pub fn border(mut self, color: Vec4, width: f32) -> Self {
-        self.border = Some((color, width));
+        self.empty.border = Some(Border::new(color, width));
         self
     }
 
-    pub fn progress(mut self, progress: f32) -> Self {
-        self.progress = Rc::new(Cell::new(progress));
-        self
-    }
-
-    pub fn bind(mut self, progress: Rc<Cell<f32>>) -> Self {
-        self.progress = progress;
+    pub fn progress(mut self, progress: impl Into<Bound<f32>>) -> Self {
+        self.progress = progress.into();
         self
     }
 
     fn filled_rect(&self) -> Rectangle {
         let mut filled = self.rect;
-        filled.size.x *= self.progress.get().clamp(0.0, 1.0);
+        filled.size.x *= self.progress.unit();
         filled
     }
+}
+
+fn looks(style: &Style) -> (Look, Look) {
+    let empty = Look {
+        fill: style.surface,
+        text: style.text,
+        border: Some(Border::new(style.border, 1.0)),
+    };
+    let filled = Look {
+        fill: style.accent_surface,
+        text: style.text,
+        border: Some(Border::new(style.accent, 1.0)),
+    };
+    (empty, filled)
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for ProgressBar {
@@ -76,19 +78,13 @@ impl<Msg: Clone + 'static> Widget<Msg> for ProgressBar {
 
     fn render(&self, app: &App) {
         let r = &app.renderer;
-        r.fill_rect(self.rect, self.background_color);
-        if let Some((color, width)) = self.border {
-            r.draw_rect(self.rect, width, color);
-        }
+        self.empty.draw_box(r, self.rect);
 
         let filled = self.filled_rect();
         if filled.size.x <= 0.0 {
             return;
         }
-        r.fill_rect(filled, self.fill_color);
-        if let Some((color, width)) = self.filled_border {
-            r.draw_rect(filled, width, color);
-        }
+        self.filled.draw_box(r, filled);
     }
 
     fn size(&self) -> Vec2 {
@@ -102,8 +98,10 @@ impl<Msg: Clone + 'static> Widget<Msg> for ProgressBar {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
     use super::*;
-    use nalgebra_glm::vec2;
+    use nalgebra_glm::{vec2, vec4};
 
     fn bar(progress: f32) -> ProgressBar {
         let mut b = ProgressBar::new(vec2(200.0, 10.0)).progress(progress);
@@ -133,28 +131,28 @@ mod tests {
     #[test]
     fn a_bound_bar_follows_its_source() {
         let src = Rc::new(Cell::new(0.5));
-        let b = ProgressBar::new(vec2(100.0, 10.0)).bind(src.clone());
+        let b = ProgressBar::new(vec2(100.0, 10.0)).progress(src.clone());
         assert_eq!(b.filled_rect().size.x, 50.0);
         src.set(0.1);
         assert!((b.filled_rect().size.x - 10.0).abs() < 1e-4);
     }
 
     #[test]
-    fn setting_a_progress_after_binding_leaves_the_shared_cell_alone() {
+    fn a_fixed_progress_after_binding_leaves_the_shared_cell_alone() {
         let src = Rc::new(Cell::new(0.5));
         let b = ProgressBar::new(vec2(100.0, 10.0))
-            .bind(src.clone())
+            .progress(src.clone())
             .progress(0.3);
         assert_eq!(src.get(), 0.5);
         assert!((b.filled_rect().size.x - 30.0).abs() < 1e-4);
     }
 
     #[test]
-    fn binding_after_setting_a_progress_follows_the_shared_cell() {
+    fn binding_after_a_fixed_progress_follows_the_shared_cell() {
         let src = Rc::new(Cell::new(0.5));
         let b = ProgressBar::new(vec2(100.0, 10.0))
             .progress(0.3)
-            .bind(src.clone());
+            .progress(src.clone());
         assert_eq!(src.get(), 0.5);
         assert_eq!(b.filled_rect().size.x, 50.0);
     }
@@ -162,5 +160,24 @@ mod tests {
     #[test]
     fn it_is_the_size_it_was_made() {
         assert_eq!(Widget::<u32>::size(&bar(0.5)), vec2(200.0, 10.0));
+    }
+
+    #[test]
+    fn it_starts_from_the_default_style_and_can_be_recolored() {
+        let b = bar(0.5);
+        assert_eq!(b.empty.fill, STYLE.surface);
+        assert_eq!(b.filled.fill, STYLE.accent_surface);
+        assert_eq!(b.filled.border, Some(Border::new(STYLE.accent, 1.0)));
+
+        let red = vec4(1.0, 0.0, 0.0, 1.0);
+        let b = bar(0.5).background_color(red).border(red, 2.0);
+        assert_eq!(
+            b.empty,
+            Look {
+                fill: red,
+                text: STYLE.text,
+                border: Some(Border::new(red, 2.0)),
+            }
+        );
     }
 }

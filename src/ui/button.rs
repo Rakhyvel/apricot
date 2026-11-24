@@ -1,6 +1,4 @@
-use std::{cell::Cell, rc::Rc};
-
-use nalgebra_glm::{vec2, vec4, Vec2, Vec4};
+use nalgebra_glm::{vec2, Vec2, Vec4};
 
 use crate::{
     app::App,
@@ -8,13 +6,12 @@ use crate::{
     input::Input,
     render::{assets::FontId, RenderContext},
     ui::{
+        bind::Bound,
         icon::{draw_icon, Icon},
-        style::Style,
+        style::{Border, Look, Style, CLEAR, STYLE},
         widget::{measure_text, with_font, MsgQueue, Widget},
     },
 };
-
-const CLEAR: Vec4 = Vec4::new(0.0, 0.0, 0.0, 0.0);
 
 /// A button with text
 pub struct Button<Msg> {
@@ -22,33 +19,85 @@ pub struct Button<Msg> {
     rect: Rectangle,
     /// The text to be drawn for the button
     content: ButtonContent,
-    icon_src: Option<Rc<Cell<Icon>>>,
     font: Option<FontId>,
-    text_color: Vec4,
-    inactive_text_color: Vec4,
-    /// The background color of the button
-    background_color: Vec4,
-    inactive_background_color: Vec4,
-    /// The background color of the button when hovered
-    hovered_color: Vec4,
-    hovered_text_color: Vec4,
-    border: Option<(Vec4, f32)>,
-    inactive_border: Option<(Vec4, f32)>,
+    look: ButtonLook,
     /// The message to send when the button is clicked (no message if None)
     on_click: Option<Msg>,
     /// Whether or not the button is active or nah
-    active: bool,
-    /// How to get the `active`
-    active_src: Option<Rc<Cell<bool>>>,
+    active: Bound<bool>,
     /// Whether the button is hovered or not
     hovered: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ButtonLook {
+    pub normal: Look,
+    pub hovered: Look,
+    pub inactive: Look,
+}
+
+impl ButtonLook {
+    pub fn normal(style: &Style) -> Self {
+        let border = Some(Border::new(style.border, 1.0));
+        Self {
+            normal: Look {
+                fill: style.surface,
+                text: style.text,
+                border,
+            },
+            hovered: Look {
+                fill: style.surface_hover,
+                text: style.text,
+                border,
+            },
+            inactive: Self::inactive(style),
+        }
+    }
+
+    pub fn accented(style: &Style) -> Self {
+        let border = Some(Border::new(style.accent, 1.0));
+        Self {
+            normal: Look {
+                fill: style.accent_surface,
+                text: style.text,
+                border,
+            },
+            hovered: Look {
+                fill: style.accent_surface_hover,
+                text: style.text,
+                border,
+            },
+            inactive: Self::inactive(style),
+        }
+    }
+
+    pub fn link(style: &Style) -> Self {
+        let text = |text| Look {
+            fill: CLEAR,
+            text,
+            border: None,
+        };
+        Self {
+            normal: text(style.accent),
+            hovered: text(style.accent_bright),
+            inactive: text(style.text_disabled),
+        }
+    }
+
+    fn inactive(style: &Style) -> Look {
+        Look {
+            fill: style.surface_deep,
+            text: style.text_disabled,
+            border: Some(Border::new(style.border_subtle, 1.0)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 enum ButtonContent {
     Text(String),
-    Icon(Icon), // TODO: An actual polygon mesh instead of these fixed icons
-                // TODO: Image buttons
+    Icon(Bound<Icon>), // TODO: An actual polygon mesh instead of these fixed icons
+                       // TODO: Image buttons
 }
 
 impl ButtonContent {
@@ -59,7 +108,7 @@ impl ButtonContent {
                 let pos = (rect.pos + (rect.size - text_size) * 0.5).map(f32::floor);
                 renderer.draw_text(pos, str, color);
             }
-            ButtonContent::Icon(icon) => draw_icon(renderer, *icon, rect, color),
+            ButtonContent::Icon(icon) => draw_icon(renderer, icon.get(), rect, color),
         }
     }
 }
@@ -78,14 +127,8 @@ impl<Msg> Button<Msg> {
         retval
     }
 
-    pub fn icon(size: Vec2, icon: Icon) -> Self {
-        Self::with_content(size, ButtonContent::Icon(icon))
-    }
-
-    pub fn icon_bound(size: Vec2, icon_src: Rc<Cell<Icon>>) -> Self {
-        let mut retval = Self::with_content(size, ButtonContent::Icon(icon_src.get()));
-        retval.icon_src = Some(icon_src);
-        retval
+    pub fn icon(size: Vec2, icon: impl Into<Bound<Icon>>) -> Self {
+        Self::with_content(size, ButtonContent::Icon(icon.into()))
     }
 
     fn with_content(size: Vec2, content: ButtonContent) -> Self {
@@ -95,19 +138,10 @@ impl<Msg> Button<Msg> {
                 size,
             },
             content,
-            icon_src: None,
             font: None,
-            text_color: vec4(1.0, 1.0, 1.0, 1.0),
-            inactive_text_color: vec4(1.0, 1.0, 1.0, 1.0),
-            background_color: vec4(1.0, 0.0, 1.0, 1.0),
-            inactive_background_color: vec4(1.0, 0.0, 1.0, 1.0),
-            hovered_color: vec4(1.0, 0.0, 1.0, 1.0),
-            hovered_text_color: vec4(1.0, 0.0, 1.0, 1.0),
-            border: None,
-            inactive_border: None,
+            look: ButtonLook::normal(&STYLE),
             on_click: None,
-            active: true,
-            active_src: None,
+            active: Bound::Fixed(true),
             hovered: false,
         }
     }
@@ -117,44 +151,8 @@ impl<Msg> Button<Msg> {
         self
     }
 
-    pub fn background_color(mut self, background_color: Vec4) -> Self {
-        self.background_color = background_color;
-        self
-    }
-
-    pub fn use_style(mut self, style: &Style) -> Self {
-        self.text_color = style.text;
-        self.inactive_text_color = style.text_disabled;
-        self.background_color = style.surface;
-        self.inactive_background_color = style.surface_deep;
-        self.border = Some((style.border, 1.0));
-        self.inactive_border = Some((style.border_subtle, 1.0));
-        self.hovered_color = style.surface_hover;
-        self.hovered_text_color = style.text;
-        self
-    }
-
-    pub fn use_style_accented(mut self, style: &Style) -> Self {
-        self.text_color = style.text;
-        self.inactive_text_color = style.text_disabled;
-        self.background_color = style.accent_surface;
-        self.inactive_background_color = style.surface_deep;
-        self.border = Some((style.accent, 1.0));
-        self.inactive_border = Some((style.border_subtle, 1.0));
-        self.hovered_color = style.accent_surface_hover;
-        self.hovered_text_color = style.text;
-        self
-    }
-
-    pub fn use_style_link(mut self, style: &Style) -> Self {
-        self.text_color = style.accent;
-        self.inactive_text_color = style.text_disabled;
-        self.background_color = CLEAR;
-        self.inactive_background_color = CLEAR;
-        self.hovered_color = CLEAR;
-        self.hovered_text_color = style.accent_bright;
-        self.border = None;
-        self.inactive_border = None;
+    pub fn look(mut self, look: ButtonLook) -> Self {
+        self.look = look;
         self
     }
 
@@ -163,27 +161,18 @@ impl<Msg> Button<Msg> {
         self
     }
 
-    pub fn active(mut self, active: bool) -> Self {
-        self.active = active;
+    pub fn active(mut self, active: impl Into<Bound<bool>>) -> Self {
+        self.active = active.into();
         self
     }
 
-    pub fn bound_active(mut self, active_src: Rc<Cell<bool>>) -> Self {
-        self.active_src = Some(active_src);
-        self
-    }
-
-    fn colors(&self) -> (Vec4, Vec4, Option<(Vec4, f32)>) {
-        if !self.active {
-            (
-                self.inactive_background_color,
-                self.inactive_text_color,
-                self.inactive_border,
-            )
+    fn current_look(&self) -> Look {
+        if !self.active.get() {
+            self.look.inactive
         } else if self.hovered {
-            (self.hovered_color, self.hovered_text_color, self.border)
+            self.look.hovered
         } else {
-            (self.background_color, self.text_color, self.border)
+            self.look.normal
         }
     }
 }
@@ -195,16 +184,9 @@ impl<Msg: Clone> Button<Msg> {
         over: &dyn Fn(&Rectangle) -> bool,
         msgq: &mut MsgQueue<Msg>,
     ) {
-        if let Some(src) = &self.active_src {
-            self.active = src.get();
-        }
-        if let Some(src) = &self.icon_src {
-            self.content = ButtonContent::Icon(src.get());
-        }
-
         self.hovered = over(&self.rect);
 
-        if self.hovered && input.take_click() && self.active {
+        if self.hovered && input.take_click() && self.active.get() {
             if let Some(msg) = &self.on_click {
                 msgq.push(msg.clone());
             }
@@ -219,14 +201,9 @@ impl<Msg: Clone + 'static> Widget<Msg> for Button<Msg> {
 
     fn render(&self, app: &App) {
         let r = &app.renderer;
-        let (background_color, content_color, border) = self.colors();
-        r.fill_rect(self.rect, background_color);
-        if let Some((border_color, border_size)) = border {
-            r.draw_rect(self.rect, border_size, border_color);
-        }
-        with_font(r, self.font, || {
-            self.content.draw(&self.rect, content_color, r)
-        });
+        let look = self.current_look();
+        look.draw_box(r, self.rect);
+        with_font(r, self.font, || self.content.draw(&self.rect, look.text, r));
     }
 
     fn size(&self) -> Vec2 {
@@ -240,16 +217,13 @@ impl<Msg: Clone + 'static> Widget<Msg> for Button<Msg> {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
     use super::*;
-    use crate::ui::{
-        style::STYLE,
-        test_util::{click_at, hover_at, msgs, over},
-    };
+    use crate::ui::test_util::{click_at, hover_at, msgs, over};
 
     fn button() -> Button<u32> {
-        let mut b = Button::text(vec2(100.0, 30.0), "Go")
-            .on_click(7)
-            .use_style(&STYLE);
+        let mut b = Button::text(vec2(100.0, 30.0), "Go").on_click(7);
         b.layout(vec2(10.0, 10.0));
         b
     }
@@ -302,10 +276,11 @@ mod tests {
     }
 
     #[test]
-    fn bound_active_follows_its_source() {
+    fn a_bound_active_follows_its_source() {
         let src = Rc::new(Cell::new(false));
-        let mut b = button().bound_active(src.clone());
+        let mut b = button().active(src.clone());
         assert!(press(&mut b, &click_at(50.0, 20.0)).is_empty());
+        assert_eq!(b.current_look(), ButtonLook::normal(&STYLE).inactive);
         src.set(true);
         assert_eq!(press(&mut b, &click_at(50.0, 20.0)), [7]);
     }
@@ -313,44 +288,73 @@ mod tests {
     #[test]
     fn a_bound_icon_follows_its_source() {
         let src = Rc::new(Cell::new(Icon::Play));
-        let mut b: Button<u32> = Button::icon_bound(vec2(30.0, 30.0), src.clone());
-        assert_eq!(b.content, ButtonContent::Icon(Icon::Play));
+        let b: Button<u32> = Button::icon(vec2(30.0, 30.0), src.clone());
+        let icon = |b: &Button<u32>| match &b.content {
+            ButtonContent::Icon(icon) => icon.get(),
+            ButtonContent::Text(_) => panic!("not an icon"),
+        };
+        assert_eq!(icon(&b), Icon::Play);
         src.set(Icon::Pause);
-        press(&mut b, &hover_at(500.0, 500.0));
-        assert_eq!(b.content, ButtonContent::Icon(Icon::Pause));
+        assert_eq!(icon(&b), Icon::Pause);
+        let fixed: Button<u32> = Button::icon(vec2(30.0, 30.0), Icon::FastForward);
+        assert_eq!(icon(&fixed), Icon::FastForward);
     }
 
     #[test]
-    fn colors_follow_hover_and_active() {
+    fn a_new_button_starts_from_the_default_style() {
+        assert_eq!(button().look, ButtonLook::normal(&STYLE));
+    }
+
+    #[test]
+    fn its_look_follows_hover_and_active() {
         let mut b = button();
         assert_eq!(
-            b.colors(),
-            (STYLE.surface, STYLE.text, Some((STYLE.border, 1.0)))
+            b.current_look(),
+            Look {
+                fill: STYLE.surface,
+                text: STYLE.text,
+                border: Some(Border::new(STYLE.border, 1.0)),
+            }
         );
 
         press(&mut b, &hover_at(50.0, 20.0));
         assert!(b.hovered);
-        assert_eq!(b.colors().0, STYLE.surface_hover);
+        assert_eq!(b.current_look().fill, STYLE.surface_hover);
 
         let b = b.active(false);
         assert_eq!(
-            b.colors(),
-            (
-                STYLE.surface_deep,
-                STYLE.text_disabled,
-                Some((STYLE.border_subtle, 1.0))
-            )
+            b.current_look(),
+            Look {
+                fill: STYLE.surface_deep,
+                text: STYLE.text_disabled,
+                border: Some(Border::new(STYLE.border_subtle, 1.0)),
+            }
         );
     }
 
     #[test]
-    fn style_variants_set_their_own_colors() {
-        let accented = button().use_style_accented(&STYLE);
-        assert_eq!(accented.colors().0, STYLE.accent_surface);
-        assert_eq!(accented.colors().2, Some((STYLE.accent, 1.0)));
+    fn each_look_builds_its_states_from_the_style() {
+        let accented = ButtonLook::accented(&STYLE);
+        assert_eq!(accented.normal.fill, STYLE.accent_surface);
+        assert_eq!(accented.hovered.fill, STYLE.accent_surface_hover);
+        assert_eq!(accented.normal.border, Some(Border::new(STYLE.accent, 1.0)));
+        assert_eq!(accented.inactive, ButtonLook::normal(&STYLE).inactive);
 
-        let link = button().use_style_link(&STYLE);
-        assert_eq!(link.colors(), (CLEAR, STYLE.accent, None));
+        let link = ButtonLook::link(&STYLE);
+        assert_eq!(
+            link.normal,
+            Look {
+                fill: CLEAR,
+                text: STYLE.accent,
+                border: None,
+            }
+        );
+        assert_eq!(link.hovered.text, STYLE.accent_bright);
+        assert_eq!(link.inactive.text, STYLE.text_disabled);
+        assert_eq!(link.inactive.border, None);
+
+        let b = button().look(link);
+        assert_eq!(b.current_look(), link.normal);
     }
 
     #[test]

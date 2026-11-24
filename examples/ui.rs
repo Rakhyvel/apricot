@@ -9,8 +9,8 @@ use apricot::{
     error::Error,
     render::assets::FontId,
     ui::{
-        recv_msgs, Align, Anchor, AnchorPoint, Button, Container, Dropdown, Flow, Icon, Label,
-        Modal, ProgressBar, Rule, ScrollContainer, Shape, Slider, Toggle, Widget, STYLE,
+        recv_msgs, Align, Anchor, AnchorPoint, Button, ButtonLook, Container, Dropdown, Flow, Icon,
+        Label, Modal, ProgressBar, Rule, ScrollContainer, Shape, Slider, Toggle, Widget, STYLE,
     },
 };
 use nalgebra_glm::{vec2, vec4, Vec2, Vec4};
@@ -67,7 +67,7 @@ struct Demo {
     music: Rc<Cell<bool>>,
     volume: Rc<Cell<f32>>,
     volume_text: Text,
-    swatch: Rc<RefCell<Vec4>>,
+    swatch: Rc<Cell<Vec4>>,
     swatch_text: Text,
     log: Vec<String>,
     log_text: Text,
@@ -91,15 +91,9 @@ impl Demo {
         )?;
 
         let mut demo = Self {
-            panel: Anchor::new(
-                Rule::horizontal(Vec4::zeros(), 0.0, 0.0),
-                AnchorPoint::TopLeft,
-            ),
-            hud: Anchor::new(
-                Rule::horizontal(Vec4::zeros(), 0.0, 0.0),
-                AnchorPoint::BottomRight,
-            ),
-            about: Modal::new(Rule::horizontal(Vec4::zeros(), 0.0, 0.0)),
+            panel: Anchor::new(Rule::horizontal(0.0), AnchorPoint::TopLeft),
+            hud: Anchor::new(Rule::horizontal(0.0), AnchorPoint::BottomRight),
+            about: Modal::new(Rule::horizontal(0.0)),
             clicks: 0,
             clicks_text: text("Clicked 0 times"),
             playing: true,
@@ -113,7 +107,7 @@ impl Demo {
             music: Rc::new(Cell::new(false)),
             volume: Rc::new(Cell::new(0.5)),
             volume_text: text(" 50%"),
-            swatch: Rc::new(RefCell::new(STYLE.accent)),
+            swatch: Rc::new(Cell::new(STYLE.accent)),
             swatch_text: text("Accent text"),
             log: Vec::new(),
             log_text: text("Nothing yet"),
@@ -131,62 +125,52 @@ impl Demo {
     }
 
     fn build_panel(&self, app: &App, font: FontId, title_font: FontId) -> Anchor<Msg> {
-        let label = |s: &str| Label::new(s, font, &app.renderer).color(STYLE.text);
+        let label = |s: &str| Label::new(s, font, &app.renderer);
         let bound =
-            |t: &Text| Label::bound(t.clone(), font, &app.renderer).color(STYLE.text_secondary);
-        let rule = || Rule::horizontal(STYLE.border_subtle, 1.0, PANEL_W);
+            |t: &Text| Label::new(t.clone(), font, &app.renderer).color(STYLE.text_secondary);
+        let rule = || Rule::horizontal(PANEL_W).color(STYLE.border_subtle);
         let pad = vec2(12.0, 6.0);
 
         let title = row(container![
-            Shape::poly(vec2(28.0, 28.0), 6, 0.0, STYLE.accent, 12.0),
-            Label::new("apricot ui", title_font, &app.renderer).color(STYLE.text),
+            Shape::poly(vec2(28.0, 28.0), 6, STYLE.accent).radius(12.0),
+            Label::new("apricot ui", title_font, &app.renderer),
         ])
         .gap(10.0);
 
         let clicker = row(container![
             Button::fit("Click me", font, app, pad)
-                .use_style_accented(&STYLE)
+                .look(ButtonLook::accented(&STYLE))
                 .on_click(Msg::Clicked),
-            Button::fit("Reset", font, app, pad)
-                .use_style(&STYLE)
-                .on_click(Msg::Reset),
+            Button::fit("Reset", font, app, pad).on_click(Msg::Reset),
             bound(&self.clicks_text),
         ]);
 
         let icon = vec2(36.0, 28.0);
         let transport = row(container![
             Button::icon(icon, Icon::SlowForward)
-                .use_style(&STYLE)
-                .bound_active(self.slower_ok.clone())
+                .active(self.slower_ok.clone())
                 .on_click(Msg::Slower),
-            Button::icon_bound(icon, self.play_icon.clone())
-                .use_style_accented(&STYLE)
+            Button::icon(icon, self.play_icon.clone())
+                .look(ButtonLook::accented(&STYLE))
                 .on_click(Msg::TogglePlay),
             Button::icon(icon, Icon::FastForward)
-                .use_style(&STYLE)
-                .bound_active(self.faster_ok.clone())
+                .active(self.faster_ok.clone())
                 .on_click(Msg::Faster),
             bound(&self.speed_text),
         ]);
 
-        let progress = ProgressBar::new(vec2(PANEL_W, 12.0))
-            .use_style(&STYLE)
-            .bind(self.progress.clone());
+        let progress = ProgressBar::new(vec2(PANEL_W, 12.0)).progress(self.progress.clone());
 
-        let sound = Toggle::new("Sound", font, &app.renderer)
-            .use_style(&STYLE)
-            .bind(self.sound.clone())
+        let sound = Toggle::new("Sound", self.sound.clone(), font, &app.renderer)
             .on_toggle(Msg::ToggleSound);
-        let music = Toggle::new("Music", font, &app.renderer)
-            .use_style(&STYLE)
-            .bind(self.music.clone())
-            .bound_active(self.sound.clone())
+        let music = Toggle::new("Music", self.music.clone(), font, &app.renderer)
+            .active(self.sound.clone())
             .on_toggle(Msg::ToggleMusic);
         let toggles = row(container![sound, music]).gap(24.0);
 
         let volume = row(container![
             label("Volume"),
-            Slider::new(vec2(200.0, 20.0), self.volume.clone()).use_style(&STYLE),
+            Slider::new(vec2(200.0, 20.0), self.volume.clone()),
             bound(&self.volume_text),
         ])
         .gap(12.0);
@@ -198,29 +182,24 @@ impl Demo {
             ("Negative", Msg::Swatch("Negative", STYLE.negative)),
         ];
         let swatch = row(container![
-            Dropdown::new("Swatch", 160.0, swatches, font, &app.renderer)
-                .use_style(&STYLE)
-                .selected(Some(0)),
-            Label::bound(self.swatch_text.clone(), font, &app.renderer)
-                .bind_color(self.swatch.clone()),
+            Dropdown::new("Swatch", 160.0, swatches, font, &app.renderer).selected(Some(0)),
+            Label::new(self.swatch_text.clone(), font, &app.renderer).color(self.swatch.clone()),
         ])
         .gap(12.0);
 
-        let log =
-            container![Label::bound(self.log_text.clone(), font, &app.renderer)
-                .color(STYLE.text_secondary)]
-            .padding(vec2(8.0, 6.0));
+        let log = container![
+            Label::new(self.log_text.clone(), font, &app.renderer).color(STYLE.text_secondary)
+        ]
+        .padding(vec2(8.0, 6.0));
         let log = container![ScrollContainer::new(vec2(PANEL_W, 110.0), log)]
             .padding(Vec2::zeros())
             .background_color(STYLE.surface_deep)
             .border(STYLE.border_subtle, 1.0);
 
         let footer = row(container![
-            Button::fit("About", font, app, pad)
-                .use_style(&STYLE)
-                .on_click(Msg::ShowAbout),
+            Button::fit("About", font, app, pad).on_click(Msg::ShowAbout),
             Button::fit("Quit", font, app, pad)
-                .use_style_link(&STYLE)
+                .look(ButtonLook::link(&STYLE))
                 .on_click(Msg::Quit),
         ]);
 
@@ -249,8 +228,8 @@ impl Demo {
 
     fn build_hud(&self, app: &App, font: FontId) -> Anchor<Msg> {
         let hud = row(container![
-            Label::bound(self.fps_text.clone(), font, &app.renderer).color(STYLE.positive),
-            Rule::vertical(STYLE.border, 1.0, 16.0),
+            Label::new(self.fps_text.clone(), font, &app.renderer).color(STYLE.positive),
+            Rule::vertical(16.0),
             Label::new("<- Rule::vertical", font, &app.renderer).color(STYLE.text_secondary),
         ])
         .padding(vec2(10.0, 6.0))
@@ -265,10 +244,10 @@ impl Demo {
                     and block any clicks or hovers behind.\n\
                     me.";
         let content = container![
-            Label::new("About", title_font, &app.renderer).color(STYLE.text),
+            Label::new("About", title_font, &app.renderer),
             Label::new(body, font, &app.renderer).color(STYLE.text_secondary),
             Button::fit("Close", font, app, vec2(16.0, 6.0))
-                .use_style_accented(&STYLE)
+                .look(ButtonLook::accented(&STYLE))
                 .on_click(Msg::CloseAbout),
         ]
         .padding(vec2(24.0, 20.0))
@@ -308,7 +287,8 @@ impl Demo {
             Msg::ToggleSound => self.sound.set(!self.sound.get()),
             Msg::ToggleMusic => self.music.set(!self.music.get()),
             Msg::Swatch(name, color) => {
-                *self.swatch.borrow_mut() = color;
+                self.swatch.set(color);
+
                 *self.swatch_text.borrow_mut() = format!("{name} text");
             }
             Msg::ShowAbout => self.about.set_shown(true),

@@ -1,29 +1,57 @@
-use nalgebra_glm::{Vec2, Vec4};
+use nalgebra_glm::{vec2, Vec2, Vec4};
 
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    ui::widget::{MsgQueue, Widget},
+    ui::{
+        style::STYLE,
+        widget::{MsgQueue, Widget},
+    },
 };
 
 pub struct Rule {
     color: Vec4,
     rect: Rectangle,
+    axis: Axis,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Axis {
+    Horizontal,
+    Vertical,
 }
 
 impl Rule {
-    pub fn horizontal(color: Vec4, thickness: f32, width: f32) -> Self {
+    pub fn horizontal(width: f32) -> Self {
+        Self::new(vec2(width, 1.0), Axis::Horizontal)
+    }
+
+    pub fn vertical(height: f32) -> Self {
+        Self::new(vec2(1.0, height), Axis::Vertical)
+    }
+
+    fn new(size: Vec2, axis: Axis) -> Self {
         Self {
-            color,
-            rect: Rectangle::new(0.0, 0.0, width, thickness),
+            color: STYLE.border,
+            rect: Rectangle {
+                pos: Vec2::zeros(),
+                size,
+            },
+            axis,
         }
     }
 
-    pub fn vertical(color: Vec4, thickness: f32, height: f32) -> Self {
-        Self {
-            color,
-            rect: Rectangle::new(0.0, 0.0, thickness, height),
+    pub fn thickness(mut self, thickness: f32) -> Self {
+        match self.axis {
+            Axis::Horizontal => self.rect.size.y = thickness,
+            Axis::Vertical => self.rect.size.x = thickness,
         }
+        self
+    }
+
+    pub fn color(mut self, color: Vec4) -> Self {
+        self.color = color;
+        self
     }
 }
 
@@ -46,11 +74,19 @@ impl<Msg: Clone + 'static> Widget<Msg> for Rule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nalgebra_glm::vec2;
+    use nalgebra_glm::vec4;
+
+    #[test]
+    fn a_new_rule_is_one_pixel_thick_in_the_default_border_color() {
+        let rule = Rule::horizontal(80.0);
+        assert_eq!(Widget::<u32>::size(&rule), vec2(80.0, 1.0));
+        assert_eq!(rule.color, STYLE.border);
+        assert_eq!(Widget::<u32>::size(&Rule::vertical(40.0)), vec2(1.0, 40.0));
+    }
 
     #[test]
     fn a_horizontal_rule_is_as_wide_as_asked_and_as_tall_as_its_thickness() {
-        let mut rule = Rule::horizontal(Vec4::zeros(), 2.0, 80.0);
+        let mut rule = Rule::horizontal(80.0).thickness(2.0);
         Widget::<u32>::layout(&mut rule, vec2(5.0, 6.0));
         assert_eq!(rule.rect, Rectangle::new(5.0, 6.0, 80.0, 2.0));
         assert_eq!(Widget::<u32>::size(&rule), vec2(80.0, 2.0));
@@ -58,9 +94,11 @@ mod tests {
 
     #[test]
     fn a_vertical_rule_is_as_tall_as_asked_and_as_wide_as_its_thickness() {
-        let mut rule = Rule::vertical(Vec4::zeros(), 3.0, 40.0);
+        let red = vec4(1.0, 0.0, 0.0, 1.0);
+        let mut rule = Rule::vertical(40.0).thickness(3.0).color(red);
         Widget::<u32>::layout(&mut rule, vec2(5.0, 6.0));
         assert_eq!(rule.rect, Rectangle::new(5.0, 6.0, 3.0, 40.0));
         assert_eq!(Widget::<u32>::size(&rule), vec2(3.0, 40.0));
+        assert_eq!(rule.color, red);
     }
 }

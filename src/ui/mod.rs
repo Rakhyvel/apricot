@@ -1,6 +1,7 @@
 // TODO: Been seeing on X that some UI libs hash the widgets based on their position and size and stuff, something to look into? Would help keep UI widget state in between rebuilds
 
 mod anchor;
+mod bind;
 mod button;
 mod container;
 mod dropdown;
@@ -20,7 +21,8 @@ mod widget;
 mod test_util;
 
 pub use anchor::{Anchor, AnchorPoint};
-pub use button::Button;
+pub use bind::{Bound, BoundText};
+pub use button::{Button, ButtonLook};
 pub use container::{Align, Container, Flow, Justify};
 pub use dropdown::Dropdown;
 pub use icon::Icon;
@@ -31,6 +33,6 @@ pub use rule::Rule;
 pub use scroll_container::ScrollContainer;
 pub use shape::Shape;
 pub use slider::Slider;
-pub use style::{oklch, Style, STYLE};
+pub use style::{oklch, Border, Look, Style, STYLE};
 pub use toggle::Toggle;
 pub use widget::{recv_msgs, MsgQueue, Widget};

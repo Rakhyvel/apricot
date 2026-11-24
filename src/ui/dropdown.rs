@@ -1,4 +1,4 @@
-use nalgebra_glm::{vec4, Vec2, Vec4};
+use nalgebra_glm::Vec2;
 
 use crate::{
     app::App,
@@ -7,7 +7,7 @@ use crate::{
     render::{assets::FontId, text::Font, RenderContext},
     ui::{
         icon::{draw_icon, Icon},
-        style::Style,
+        style::{Border, Look, Style, STYLE},
         widget::{with_font, MsgQueue, Widget},
     },
 };
@@ -23,12 +23,8 @@ pub struct Dropdown<Msg> {
     is_hovered: bool,
     font_id: FontId,
     row_h: f32,
-
-    // Colors
-    background_color: Vec4,
-    hover_color: Vec4,
-    border_color: Vec4,
-    text_color: Vec4,
+    normal: Look,
+    hovered: Look,
 }
 
 impl<Msg: Clone + 'static> Dropdown<Msg> {
@@ -57,6 +53,7 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
         font: &Font,
     ) -> Self {
         let row_h = row_height(font);
+        let (normal, hovered) = looks(&STYLE);
         Self {
             rect: Rectangle::new(0.0, 0.0, width, row_h),
             label,
@@ -66,10 +63,8 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
             is_hovered: false,
             font_id,
             row_h,
-            background_color: vec4(1.0, 0.0, 1.0, 1.0),
-            hover_color: vec4(1.0, 0.0, 1.0, 1.0),
-            border_color: vec4(1.0, 0.0, 1.0, 1.0),
-            text_color: vec4(1.0, 0.0, 1.0, 1.0),
+            normal,
+            hovered,
         }
     }
 
@@ -79,11 +74,16 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
     }
 
     pub fn use_style(mut self, style: &Style) -> Self {
-        self.background_color = style.surface;
-        self.hover_color = style.surface_hover;
-        self.border_color = style.border;
-        self.text_color = style.text;
+        (self.normal, self.hovered) = looks(style);
         self
+    }
+
+    fn header_look(&self) -> Look {
+        if self.is_hovered && !self.open {
+            self.hovered
+        } else {
+            self.normal
+        }
     }
 
     fn header_rect(&self) -> Rectangle {
@@ -157,6 +157,21 @@ fn row_height(font: &Font) -> f32 {
     font.height() + TEXT_PAD.y * 2.0
 }
 
+fn looks(style: &Style) -> (Look, Look) {
+    let border = Some(Border::new(style.border, 1.0));
+    let normal = Look {
+        fill: style.surface,
+        text: style.text,
+        border,
+    };
+    let hovered = Look {
+        fill: style.surface_hover,
+        text: style.text,
+        border,
+    };
+    (normal, hovered)
+}
+
 impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
     fn overlay_update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
         self.handle_overlay(&app.input, &|r| app.mouse_over(r), msgq);
@@ -170,37 +185,31 @@ impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
         let r = &app.renderer;
         let header = self.header_rect();
 
-        let fill = if self.is_hovered && !self.open {
-            self.hover_color
-        } else {
-            self.background_color
-        };
-        r.fill_rect(header, fill);
-        r.draw_rect(header, 1.0, self.border_color);
+        let look = self.header_look();
+        look.draw_box(r, header);
 
         let arrow = if self.open {
             Icon::ChevronUp
         } else {
             Icon::ChevronDown
         };
-        draw_icon(r, arrow, &self.arrow_rect(), self.text_color);
+        draw_icon(r, arrow, &self.arrow_rect(), look.text);
 
         with_font(r, Some(self.font_id), || {
-            r.draw_text(header.pos + TEXT_PAD, self.shown_label(), self.text_color);
+            r.draw_text(header.pos + TEXT_PAD, self.shown_label(), look.text);
             if !self.open {
                 return;
             }
             r.with_draw_layer(10, || {
                 for (i, (label, _)) in self.options.iter().enumerate() {
                     let option_rect = self.option_rect(i);
-                    let fill = if app.mouse_over(&option_rect) || self.selected == Some(i) {
-                        self.hover_color
+                    let look = if app.mouse_over(&option_rect) || self.selected == Some(i) {
+                        self.hovered
                     } else {
-                        self.background_color
+                        self.normal
                     };
-                    r.fill_rect(option_rect, fill);
-                    r.draw_rect(option_rect, 1.0, self.border_color);
-                    r.draw_text(option_rect.pos + TEXT_PAD, label, self.text_color);
+                    look.draw_box(r, option_rect);
+                    r.draw_text(option_rect.pos + TEXT_PAD, label, look.text);
                 }
             });
         });
@@ -222,7 +231,7 @@ mod tests {
     use crate::{
         registry::Handle,
         render::text::{test_font, test_font_with_height},
-        ui::test_util::{click_at, msgs, over},
+        ui::test_util::{click_at, hover_at, msgs, over},
     };
     use nalgebra_glm::vec2;
 
@@ -340,6 +349,19 @@ mod tests {
         d.handle(&input, &over(&input));
         assert!(msgs(q).is_empty());
         assert!(d.open);
+    }
+
+    #[test]
+    fn the_header_lights_up_on_hover_only_while_closed() {
+        let mut d = dropdown();
+        assert_eq!(d.normal.fill, STYLE.surface);
+        assert_eq!(d.header_look(), d.normal);
+        let input = hover_at(10.0, 10.0);
+        d.handle(&input, &over(&input));
+        assert_eq!(d.header_look(), d.hovered);
+        assert_eq!(d.hovered.fill, STYLE.surface_hover);
+        click(&mut d, 10.0, 10.0);
+        assert_eq!(d.header_look(), d.normal);
     }
 
     #[test]

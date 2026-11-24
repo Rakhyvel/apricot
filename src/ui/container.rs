@@ -407,26 +407,73 @@ mod tests {
         assert_eq!(c.size(), vec2(116.0, 92.0));
     }
 
-    fn justified(justify: Justify) -> Vec<f32> {
-        let (children, pos) = stubs(&[(10.0, 10.0), (10.0, 10.0)]);
+    fn along(flow: Flow, main: f32, cross: f32) -> Vec2 {
+        match flow {
+            Flow::Vertical => vec2(cross, main),
+            Flow::Horizontal => vec2(main, cross),
+        }
+    }
+
+    fn justified(flow: Flow, justify: Justify) -> Vec<Vec2> {
+        let sizes: Vec<(f32, f32)> = [10.0, 20.0, 30.0]
+            .iter()
+            .map(|&main| {
+                let size = along(flow, main, 10.0);
+                (size.x, size.y)
+            })
+            .collect();
+        let (children, pos) = stubs(&sizes);
         Container::new(children)
-            .flow(Flow::Horizontal)
-            .padding(Vec2::zeros())
-            .gap(0.0)
-            .fixed_size(vec2(100.0, 10.0))
+            .flow(flow)
+            .padding(along(flow, 5.0, 3.0))
+            .gap(4.0)
+            .fixed_size(along(flow, 100.0, 50.0))
             .justify(justify);
-        at(&pos).iter().map(|p| p.x).collect()
+        at(&pos)
     }
 
     #[test]
     fn justify_spreads_children_along_a_fixed_main_axis() {
-        assert_eq!(justified(Justify::Start), [0.0, 10.0]);
-        assert_eq!(justified(Justify::Center), [40.0, 50.0]);
-        assert_eq!(justified(Justify::End), [80.0, 90.0]);
-        assert_eq!(justified(Justify::SpaceBetween), [0.0, 90.0]);
-        let around = justified(Justify::SpaceAround);
-        assert!((around[0] - 80.0 / 3.0).abs() < 1e-4);
-        assert!((around[1] - (160.0 / 3.0 + 10.0)).abs() < 1e-4);
+        let cases = [
+            (Justify::Start, [5.0, 19.0, 43.0]),
+            (Justify::Center, [16.0, 30.0, 54.0]),
+            (Justify::End, [27.0, 41.0, 65.0]),
+            (Justify::SpaceBetween, [5.0, 30.0, 65.0]),
+            (Justify::SpaceAround, [12.5, 30.0, 57.5]),
+        ];
+        for flow in [Flow::Vertical, Flow::Horizontal] {
+            for (justify, mains) in cases {
+                let expected = mains.map(|m| along(flow, m, 3.0));
+                assert_eq!(justified(flow, justify), expected, "{flow:?} {justify:?}");
+            }
+        }
+    }
+
+    fn cross_aligned(align: Align, fixed_height: Option<f32>) -> Vec<f32> {
+        let (children, pos) = stubs(&THREE);
+        let c = Container::new(children)
+            .flow(Flow::Horizontal)
+            .padding(vec2(2.0, 4.0))
+            .gap(5.0)
+            .cross_align(align);
+        if let Some(height) = fixed_height {
+            assert_eq!(c.fixed_height(height).size(), vec2(134.0, height));
+        }
+        at(&pos).iter().map(|p| p.y).collect()
+    }
+
+    #[test]
+    fn horizontal_cross_align_lines_children_up_against_the_tallest() {
+        assert_eq!(cross_aligned(Align::Start, None), [4.0, 4.0, 4.0]);
+        assert_eq!(cross_aligned(Align::Center, None), [14.0, 4.0, 9.0]);
+        assert_eq!(cross_aligned(Align::End, None), [24.0, 4.0, 14.0]);
+    }
+
+    #[test]
+    fn horizontal_cross_align_uses_the_fixed_height_when_there_is_one() {
+        assert_eq!(cross_aligned(Align::Start, Some(50.0)), [4.0, 4.0, 4.0]);
+        assert_eq!(cross_aligned(Align::Center, Some(50.0)), [20.0, 10.0, 15.0]);
+        assert_eq!(cross_aligned(Align::End, Some(50.0)), [36.0, 16.0, 26.0]);
     }
 
     #[test]

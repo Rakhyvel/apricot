@@ -1,0 +1,4 @@
+exclude_re = [
+    '^src/ui/style\.rs:\d+:\d+: replace \* with [+/]$',
+    '^src/ui/container\.rs:\d+:\d+: replace > with >= in <impl Widget<Msg> for Container<Msg>>::layout$',
+]

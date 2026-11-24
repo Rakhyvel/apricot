@@ -1,15 +1,15 @@
 use std::{cell::Cell, rc::Rc};
 
 use nalgebra_glm::{vec2, Vec2};
-use sdl2::{
-    event::Event,
-    mouse::{MouseButton, MouseState},
-};
+use sdl2::mouse::MouseButton::Left;
 
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    input::Input,
+    input::{
+        test_events::{motion, mouse_down, mouse_up, run_tick},
+        Input,
+    },
     ui::{msg::MsgQueue, widget::Widget},
 };
 
@@ -53,60 +53,23 @@ impl<Msg: Clone + 'static> Widget<Msg> for Stub {
     }
 }
 
-pub(crate) fn tick(input: &mut Input, events: &[Event]) {
-    input.begin_tick();
-    for event in events {
-        input.handle_event(event);
-    }
-    input.end_tick();
-}
-
-pub(crate) fn motion(x: f32, y: f32) -> Event {
-    Event::MouseMotion {
-        timestamp: 0,
-        window_id: 0,
-        which: 0,
-        mousestate: MouseState::from_sdl_state(0),
-        x: x as i32,
-        y: y as i32,
-        xrel: 0,
-        yrel: 0,
-    }
-}
-
-pub(crate) fn left_down(x: f32, y: f32) -> Event {
-    Event::MouseButtonDown {
-        timestamp: 0,
-        window_id: 0,
-        which: 0,
-        mouse_btn: MouseButton::Left,
-        clicks: 1,
-        x: x as i32,
-        y: y as i32,
-    }
-}
-
-pub(crate) fn left_up(x: f32, y: f32) -> Event {
-    Event::MouseButtonUp {
-        timestamp: 0,
-        window_id: 0,
-        which: 0,
-        mouse_btn: MouseButton::Left,
-        clicks: 1,
-        x: x as i32,
-        y: y as i32,
-    }
-}
-
 pub(crate) fn hover_at(x: f32, y: f32) -> Input {
     let mut input = Input::default();
-    tick(&mut input, &[motion(x, y)]);
+    run_tick(&mut input, &[motion(x as i32, y as i32, 0, 0)]);
     input
 }
 
 pub(crate) fn click_at(x: f32, y: f32) -> Input {
+    let (x, y) = (x as i32, y as i32);
     let mut input = Input::default();
-    tick(&mut input, &[motion(x, y), left_down(x, y), left_up(x, y)]);
+    run_tick(
+        &mut input,
+        &[
+            motion(x, y, 0, 0),
+            mouse_down(Left, x, y),
+            mouse_up(Left, x, y),
+        ],
+    );
     input
 }
 

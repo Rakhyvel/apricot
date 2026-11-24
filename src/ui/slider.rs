@@ -104,8 +104,12 @@ impl<Msg: Clone + 'static> Widget<Msg> for Slider<Msg> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::test_util::{click_at, left_down, left_up, motion, over, tick};
+    use crate::{
+        input::test_events::{motion, mouse_down, mouse_up, run_tick},
+        ui::test_util::{click_at, over},
+    };
     use nalgebra_glm::vec2;
+    use sdl2::mouse::MouseButton::Left;
 
     fn slider() -> (Slider<u32>, Rc<Cell<f32>>) {
         let value = Rc::new(Cell::new(0.5));
@@ -115,8 +119,15 @@ mod tests {
     }
 
     fn step(s: &mut Slider<u32>, input: &mut Input, events: &[sdl2::event::Event]) {
-        tick(input, events);
+        run_tick(input, events);
         s.handle(input, &over(input));
+    }
+
+    #[test]
+    fn it_is_the_size_it_was_made_with_wherever_it_goes() {
+        let (s, _) = slider();
+        assert_eq!(Widget::<u32>::size(&s), vec2(200.0, 20.0));
+        assert_eq!(s.rect.pos, vec2(100.0, 0.0));
     }
 
     #[test]
@@ -144,26 +155,26 @@ mod tests {
         step(
             &mut s,
             &mut input,
-            &[motion(150.0, 10.0), left_down(150.0, 10.0)],
+            &[motion(150, 10, 0, 0), mouse_down(Left, 150, 10)],
         );
         assert!(s.is_dragging());
         assert_eq!(value.get(), 0.25);
 
-        step(&mut s, &mut input, &[motion(250.0, 80.0)]);
+        step(&mut s, &mut input, &[motion(250, 80, 0, 0)]);
         assert_eq!(value.get(), 0.75);
 
-        step(&mut s, &mut input, &[motion(500.0, 80.0)]);
+        step(&mut s, &mut input, &[motion(500, 80, 0, 0)]);
         assert_eq!(value.get(), 1.0);
 
         step(
             &mut s,
             &mut input,
-            &[motion(120.0, 80.0), left_up(120.0, 80.0)],
+            &[motion(120, 80, 0, 0), mouse_up(Left, 120, 80)],
         );
         assert!(!s.is_dragging());
         assert_eq!(value.get(), 0.1);
 
-        step(&mut s, &mut input, &[motion(250.0, 10.0)]);
+        step(&mut s, &mut input, &[motion(250, 10, 0, 0)]);
         assert_eq!(value.get(), 0.1);
     }
 
@@ -174,9 +185,9 @@ mod tests {
         step(
             &mut s,
             &mut input,
-            &[motion(10.0, 10.0), left_down(10.0, 10.0)],
+            &[motion(10, 10, 0, 0), mouse_down(Left, 10, 10)],
         );
-        step(&mut s, &mut input, &[motion(150.0, 10.0)]);
+        step(&mut s, &mut input, &[motion(150, 10, 0, 0)]);
         assert!(!s.is_dragging());
         assert_eq!(value.get(), 0.5);
     }

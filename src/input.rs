@@ -372,8 +372,98 @@ impl Joystick {
 }
 
 #[cfg(test)]
+pub(crate) mod test_events {
+    use sdl2::{
+        event::Event,
+        keyboard::{Mod, Scancode},
+        mouse::{MouseButton, MouseState, MouseWheelDirection},
+    };
+
+    use super::Input;
+
+    /// Fold `events` into `input` as one whole tick
+    pub(crate) fn run_tick(input: &mut Input, events: &[Event]) {
+        input.begin_tick();
+        for event in events {
+            input.handle_event(event);
+        }
+        input.end_tick();
+    }
+
+    pub(crate) fn key_down(scancode: Scancode, repeat: bool) -> Event {
+        Event::KeyDown {
+            timestamp: 0,
+            window_id: 0,
+            keycode: None,
+            scancode: Some(scancode),
+            keymod: Mod::NOMOD,
+            repeat,
+        }
+    }
+
+    pub(crate) fn key_up(scancode: Scancode) -> Event {
+        Event::KeyUp {
+            timestamp: 0,
+            window_id: 0,
+            keycode: None,
+            scancode: Some(scancode),
+            keymod: Mod::NOMOD,
+            repeat: false,
+        }
+    }
+
+    pub(crate) fn motion(x: i32, y: i32, xrel: i32, yrel: i32) -> Event {
+        Event::MouseMotion {
+            timestamp: 0,
+            window_id: 0,
+            which: 0,
+            mousestate: MouseState::from_sdl_state(0),
+            x,
+            y,
+            xrel,
+            yrel,
+        }
+    }
+
+    pub(crate) fn mouse_down(button: MouseButton, x: i32, y: i32) -> Event {
+        Event::MouseButtonDown {
+            timestamp: 0,
+            window_id: 0,
+            which: 0,
+            mouse_btn: button,
+            clicks: 1,
+            x,
+            y,
+        }
+    }
+
+    pub(crate) fn mouse_up(button: MouseButton, x: i32, y: i32) -> Event {
+        Event::MouseButtonUp {
+            timestamp: 0,
+            window_id: 0,
+            which: 0,
+            mouse_btn: button,
+            clicks: 1,
+            x,
+            y,
+        }
+    }
+
+    pub(crate) fn wheel(y: i32) -> Event {
+        Event::MouseWheel {
+            timestamp: 0,
+            window_id: 0,
+            which: 0,
+            x: 0,
+            y,
+            direction: MouseWheelDirection::Normal,
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{test_events::*, *};
     use nalgebra_glm::vec2;
 
     /// Run one tick of a button through `f`
@@ -430,25 +520,11 @@ mod tests {
         ];
         for sc in keys {
             input.begin_tick();
-            input.handle_event(&Event::KeyDown {
-                timestamp: 0,
-                window_id: 0,
-                keycode: None,
-                scancode: Some(sc),
-                keymod: sdl2::keyboard::Mod::NOMOD,
-                repeat: false,
-            });
+            input.handle_event(&key_down(sc, false));
             assert!(input.key_down(sc) && input.key_pressed(sc), "{sc:?} down");
 
             input.begin_tick();
-            input.handle_event(&Event::KeyUp {
-                timestamp: 0,
-                window_id: 0,
-                keycode: None,
-                scancode: Some(sc),
-                keymod: sdl2::keyboard::Mod::NOMOD,
-                repeat: false,
-            });
+            input.handle_event(&key_up(sc));
             assert!(!input.key_down(sc) && input.key_released(sc), "{sc:?} up");
         }
     }
@@ -459,85 +535,6 @@ mod tests {
         tick(&mut b, |b| b.press(vec2(0.0, 0.0)));
         tick(&mut b, |b| b.release(vec2(CLICK_SLOP_PX, 0.0)));
         assert!(b.clicked);
-    }
-
-    /// Fold `events` into `input` as one whole tick
-    fn run_tick(input: &mut Input, events: &[Event]) {
-        input.begin_tick();
-        for event in events {
-            input.handle_event(event);
-        }
-        input.end_tick();
-    }
-
-    fn key_down(scancode: Scancode, repeat: bool) -> Event {
-        Event::KeyDown {
-            timestamp: 0,
-            window_id: 0,
-            keycode: None,
-            scancode: Some(scancode),
-            keymod: sdl2::keyboard::Mod::NOMOD,
-            repeat,
-        }
-    }
-
-    fn key_up(scancode: Scancode) -> Event {
-        Event::KeyUp {
-            timestamp: 0,
-            window_id: 0,
-            keycode: None,
-            scancode: Some(scancode),
-            keymod: sdl2::keyboard::Mod::NOMOD,
-            repeat: false,
-        }
-    }
-
-    fn motion(x: i32, y: i32, xrel: i32, yrel: i32) -> Event {
-        Event::MouseMotion {
-            timestamp: 0,
-            window_id: 0,
-            which: 0,
-            mousestate: sdl2::mouse::MouseState::from_sdl_state(0),
-            x,
-            y,
-            xrel,
-            yrel,
-        }
-    }
-
-    fn mouse_down(button: sdl2::mouse::MouseButton, x: i32, y: i32) -> Event {
-        Event::MouseButtonDown {
-            timestamp: 0,
-            window_id: 0,
-            which: 0,
-            mouse_btn: button,
-            clicks: 1,
-            x,
-            y,
-        }
-    }
-
-    fn mouse_up(button: sdl2::mouse::MouseButton, x: i32, y: i32) -> Event {
-        Event::MouseButtonUp {
-            timestamp: 0,
-            window_id: 0,
-            which: 0,
-            mouse_btn: button,
-            clicks: 1,
-            x,
-            y,
-        }
-    }
-
-    fn wheel(y: i32) -> Event {
-        Event::MouseWheel {
-            timestamp: 0,
-            window_id: 0,
-            which: 0,
-            x: 0,
-            y,
-            direction: sdl2::mouse::MouseWheelDirection::Normal,
-        }
     }
 
     #[test]

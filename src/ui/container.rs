@@ -1,14 +1,20 @@
-use crate::ui::{msg::MsgQueue, widget::Widget};
-use apricot::{app::App, rectangle::Rectangle};
-use nalgebra_glm::{vec2, Vec2};
+use nalgebra_glm::{vec2, Vec2, Vec4};
+
+use crate::{
+    app::App,
+    geometry::rectangle::Rectangle,
+    ui::{msg::MsgQueue, widget::Widget},
+};
 
 /// How widgets are stacked
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flow {
     Vertical,
     Horizontal,
 }
 
 /// How widgets are position on the flow-axis
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
     /// pack at beginning, padding between children
     Start,
@@ -19,6 +25,7 @@ pub enum Align {
 }
 
 /// How widgets are position on the flow-axis
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Justify {
     /// pack at beginning, padding between children
     Start,
@@ -45,14 +52,14 @@ pub struct Container<Msg> {
     min_size: Vec2,
     padding: Vec2,
     gap: f32,
-    background: Option<nalgebra_glm::Vec4>,
-    border: Option<(nalgebra_glm::Vec4, f32)>, // color, width
+    background: Option<Vec4>,
+    border: Option<(Vec4, f32)>, // color, width TODO: make this a common struct?
 }
 
 impl<Msg: Clone + 'static> Container<Msg> {
     pub fn new(children: Vec<Box<dyn Widget<Msg>>>) -> Self {
         let mut retval = Self {
-            rect: Rectangle::new(0.0, 0.0, 0.0, 0.0),
+            rect: Rectangle::default(),
             children,
             flow: Flow::Vertical,
             justify: Justify::Start,
@@ -95,9 +102,16 @@ impl<Msg: Clone + 'static> Container<Msg> {
         self
     }
 
-    pub fn fixed_width(mut self, size: Vec2) -> Self {
-        self.rect.size = size;
+    pub fn fixed_width(mut self, width: f32) -> Self {
+        self.rect.size.x = width;
         self.fixed_width = true;
+        self.layout(self.rect.pos);
+        self
+    }
+
+    pub fn fixed_height(mut self, height: f32) -> Self {
+        self.rect.size.y = height;
+        self.fixed_height = true;
         self.layout(self.rect.pos);
         self
     }
@@ -120,52 +134,63 @@ impl<Msg: Clone + 'static> Container<Msg> {
         self
     }
 
-    pub fn background_color(mut self, color: nalgebra_glm::Vec4) -> Self {
+    pub fn background_color(mut self, color: Vec4) -> Self {
         self.background = Some(color);
         self
     }
 
-    pub fn border(mut self, color: nalgebra_glm::Vec4, width: f32) -> Self {
+    pub fn border(mut self, color: Vec4, width: f32) -> Self {
         self.border = Some((color, width));
         self
+    }
+
+    pub fn push(&mut self, child: impl Widget<Msg> + 'static) {
+        self.children.push(Box::new(child));
+        self.layout(self.rect.pos);
+    }
+
+    pub fn len(&self) -> usize {
+        self.children.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.children.is_empty()
     }
 }
 
 #[macro_export]
 macro_rules! container {
     ($($widget:expr),* $(,)?) => {
-        Container::new(vec![$(Box::new($widget)),*])
+        $crate::ui::container::Container::new(vec![
+            $(Box::new($widget) as Box<dyn $crate::ui::widget::Widget<_>>),*
+        ])
     }
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Container<Msg> {
     fn overlay_update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
         for child in self.children.iter_mut().rev() {
-            child.as_mut().overlay_update(app, msgq);
+            child.overlay_update(app, msgq);
         }
     }
 
     fn update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
         for child in self.children.iter_mut().rev() {
-            child.as_mut().update(app, msgq);
+            child.update(app, msgq);
         }
     }
 
     fn render(&self, app: &App) {
-        // Draw background
         if let Some(color) = self.background {
-            app.renderer.set_color(color);
-            app.renderer.fill_rect(self.rect);
+            app.renderer.fill_rect(self.rect, color);
         }
 
-        // Draw border
         if let Some((border_color, border_size)) = self.border {
-            app.renderer.set_color(border_color);
-            app.renderer.draw_rect(self.rect, border_size);
+            app.renderer.draw_rect(self.rect, border_size, border_color);
         }
 
         for child in self.children.iter() {
-            child.as_ref().render(app);
+            child.render(app);
         }
     }
 
@@ -299,5 +324,172 @@ impl<Msg: Clone + 'static> Widget<Msg> for Container<Msg> {
         if !self.fixed_height {
             self.rect.size.y = (extent_y + self.padding.y * 2.0).max(self.min_size.y);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use super::*;
+    use crate::ui::{hrule::HRule, test_util::Stub};
+
+    type Positions = Vec<Rc<Cell<Vec2>>>;
+
+    fn stubs(sizes: &[(f32, f32)]) -> (Vec<Box<dyn Widget<u32>>>, Positions) {
+        sizes.iter().map(|&(w, h)| Stub::boxed(w, h)).unzip()
+    }
+
+    fn at(positions: &Positions) -> Vec<Vec2> {
+        positions.iter().map(|p| p.get()).collect()
+    }
+
+    const THREE: [(f32, f32); 3] = [(40.0, 10.0), (20.0, 30.0), (60.0, 20.0)];
+
+    #[test]
+    fn vertical_stacks_down_with_gaps_and_wraps_its_children() {
+        let (children, pos) = stubs(&THREE);
+        let c = Container::new(children);
+        assert_eq!(at(&pos), [vec2(8.0, 8.0), vec2(8.0, 26.0), vec2(8.0, 64.0)]);
+        assert_eq!(c.size(), vec2(76.0, 92.0));
+    }
+
+    #[test]
+    fn horizontal_stacks_across() {
+        let (children, pos) = stubs(&THREE);
+        let c = Container::new(children)
+            .flow(Flow::Horizontal)
+            .padding(vec2(2.0, 4.0))
+            .gap(5.0);
+        assert_eq!(at(&pos), [vec2(2.0, 4.0), vec2(47.0, 4.0), vec2(72.0, 4.0)]);
+        assert_eq!(c.size(), vec2(134.0, 38.0));
+    }
+
+    #[test]
+    fn laying_it_out_somewhere_else_moves_every_child_with_it() {
+        let (children, pos) = stubs(&THREE);
+        let mut c = Container::new(children);
+        c.layout(vec2(100.0, 200.0));
+        assert_eq!(
+            at(&pos),
+            [vec2(108.0, 208.0), vec2(108.0, 226.0), vec2(108.0, 264.0)]
+        );
+        assert_eq!(c.rect.pos, vec2(100.0, 200.0));
+    }
+
+    #[test]
+    fn cross_align_lines_children_up_against_the_widest() {
+        let (children, pos) = stubs(&THREE);
+        Container::new(children).cross_align(Align::Center);
+        assert_eq!(
+            at(&pos).iter().map(|p| p.x).collect::<Vec<_>>(),
+            [18.0, 28.0, 8.0]
+        );
+
+        let (children, pos) = stubs(&THREE);
+        Container::new(children).cross_align(Align::End);
+        assert_eq!(
+            at(&pos).iter().map(|p| p.x).collect::<Vec<_>>(),
+            [28.0, 48.0, 8.0]
+        );
+    }
+
+    #[test]
+    fn cross_align_uses_the_fixed_width_when_there_is_one() {
+        let (children, pos) = stubs(&THREE);
+        let c = Container::new(children)
+            .fixed_width(116.0)
+            .cross_align(Align::End);
+        assert_eq!(
+            at(&pos).iter().map(|p| p.x).collect::<Vec<_>>(),
+            [68.0, 88.0, 48.0]
+        );
+        assert_eq!(c.size(), vec2(116.0, 92.0));
+    }
+
+    fn justified(justify: Justify) -> Vec<f32> {
+        let (children, pos) = stubs(&[(10.0, 10.0), (10.0, 10.0)]);
+        Container::new(children)
+            .flow(Flow::Horizontal)
+            .padding(Vec2::zeros())
+            .gap(0.0)
+            .fixed_size(vec2(100.0, 10.0))
+            .justify(justify);
+        at(&pos).iter().map(|p| p.x).collect()
+    }
+
+    #[test]
+    fn justify_spreads_children_along_a_fixed_main_axis() {
+        assert_eq!(justified(Justify::Start), [0.0, 10.0]);
+        assert_eq!(justified(Justify::Center), [40.0, 50.0]);
+        assert_eq!(justified(Justify::End), [80.0, 90.0]);
+        assert_eq!(justified(Justify::SpaceBetween), [0.0, 90.0]);
+        let around = justified(Justify::SpaceAround);
+        assert!((around[0] - 80.0 / 3.0).abs() < 1e-4);
+        assert!((around[1] - (160.0 / 3.0 + 10.0)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn justify_does_nothing_when_the_main_axis_wraps_its_children() {
+        let (children, pos) = stubs(&[(10.0, 10.0), (10.0, 10.0)]);
+        Container::new(children)
+            .flow(Flow::Horizontal)
+            .fixed_height(50.0)
+            .justify(Justify::End);
+        assert_eq!(at(&pos)[0].x, 8.0);
+    }
+
+    #[test]
+    fn space_between_with_one_child_puts_it_at_the_start() {
+        let (children, pos) = stubs(&[(10.0, 10.0)]);
+        Container::new(children)
+            .padding(Vec2::zeros())
+            .fixed_size(vec2(10.0, 100.0))
+            .justify(Justify::SpaceBetween);
+        assert_eq!(at(&pos), [vec2(0.0, 0.0)]);
+    }
+
+    #[test]
+    fn min_size_only_ever_grows_it() {
+        let (children, _) = stubs(&THREE);
+        let c = Container::new(children).min_size(vec2(200.0, 10.0));
+        assert_eq!(c.size(), vec2(200.0, 92.0));
+    }
+
+    #[test]
+    fn fixed_sizes_stay_put() {
+        let (children, _) = stubs(&THREE);
+        let c = Container::new(children).fixed_size(vec2(5.0, 6.0));
+        assert_eq!(c.size(), vec2(5.0, 6.0));
+        let (children, _) = stubs(&THREE);
+        let c = Container::new(children).fixed_height(6.0);
+        assert_eq!(c.size(), vec2(76.0, 6.0));
+    }
+
+    #[test]
+    fn an_empty_container_is_just_its_padding() {
+        let c: Container<u32> = Container::new(vec![]);
+        assert!(c.is_empty());
+        assert_eq!(c.size(), vec2(16.0, 16.0));
+    }
+
+    #[test]
+    fn pushing_a_child_lays_it_out_after_the_others() {
+        let (children, _) = stubs(&THREE);
+        let mut c = Container::new(children);
+        let (stub, pos) = Stub::new(10.0, 10.0);
+        c.push(stub);
+        assert_eq!(c.len(), 4);
+        assert_eq!(pos.get(), vec2(8.0, 92.0));
+        assert_eq!(c.size(), vec2(76.0, 110.0));
+    }
+
+    #[test]
+    fn the_macro_boxes_mixed_widgets() {
+        let (stub, pos) = Stub::new(10.0, 10.0);
+        let c: Container<u32> = crate::container![HRule::new(Vec4::zeros(), 2.0, 50.0), stub];
+        assert_eq!(c.len(), 2);
+        assert_eq!(pos.get(), vec2(8.0, 18.0));
+        assert_eq!(c.size(), vec2(66.0, 36.0));
     }
 }

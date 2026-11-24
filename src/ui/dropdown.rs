@@ -1,7 +1,16 @@
-use apricot::{app::App, rectangle::Rectangle};
+use std::f32::consts::FRAC_PI_2;
+
 use nalgebra_glm::{vec2, vec4, Vec2, Vec4};
 
-use crate::ui::{msg::MsgQueue, style::Style, widget::Widget};
+use crate::{
+    app::App,
+    geometry::rectangle::Rectangle,
+    input::Input,
+    ui::{msg::MsgQueue, style::Style, widget::Widget},
+};
+
+const ROW_H: f32 = 28.0;
+const TEXT_PAD: Vec2 = Vec2::new(6.0, 6.0);
 
 pub struct Dropdown<Msg> {
     rect: Rectangle,
@@ -21,11 +30,11 @@ pub struct Dropdown<Msg> {
 impl<Msg: Clone + 'static> Dropdown<Msg> {
     pub fn new(
         label: impl Into<String>,
-        size: Vec2,
+        width: f32,
         options: Vec<(impl Into<String>, Msg)>,
     ) -> Self {
         Self {
-            rect: Rectangle::new(0.0, 0.0, size.x, size.y),
+            rect: Rectangle::new(0.0, 0.0, width, ROW_H),
             label: label.into(),
             options: options.into_iter().map(|(s, m)| (s.into(), m)).collect(),
             open: false,
@@ -50,117 +59,222 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
         self.text_color = style.text;
         self
     }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn selected_index(&self) -> Option<usize> {
+        self.selected
+    }
+
+    fn header_rect(&self) -> Rectangle {
+        self.rect
+    }
+
+    fn option_rect(&self, i: usize) -> Rectangle {
+        Rectangle::new(
+            self.rect.pos.x,
+            self.rect.pos.y + ROW_H * (i + 1) as f32,
+            self.rect.size.x,
+            ROW_H,
+        )
+    }
+
+    fn menu_rect(&self) -> Rectangle {
+        Rectangle::new(
+            self.rect.pos.x,
+            self.rect.pos.y + ROW_H,
+            self.rect.size.x,
+            ROW_H * self.options.len() as f32,
+        )
+    }
+
+    fn shown_label(&self) -> &str {
+        self.selected
+            .and_then(|i| self.options.get(i))
+            .map_or(&self.label, |(s, _)| s)
+    }
+
+    fn handle_overlay(
+        &mut self,
+        input: &Input,
+        over: &dyn Fn(&Rectangle) -> bool,
+        msgq: &mut MsgQueue<Msg>,
+    ) {
+        if !self.open
+            || !input.mouse_clicked(crate::input::MouseButton::Left)
+            || input.is_click_consumed()
+        {
+            return;
+        }
+        if let Some(i) = (0..self.options.len()).find(|&i| over(&self.option_rect(i))) {
+            self.selected = Some(i);
+            msgq.push(self.options[i].1.clone());
+        }
+        if over(&self.menu_rect()) || over(&self.header_rect()) {
+            input.consume_click();
+        }
+        self.open = false;
+    }
+
+    fn handle(&mut self, input: &Input, over: &dyn Fn(&Rectangle) -> bool) {
+        self.is_hovered = over(&self.header_rect());
+        if self.is_hovered && input.take_click() {
+            self.open = !self.open;
+        }
+    }
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
     fn overlay_update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
-        if !self.open {
-            return;
-        }
-        if app.mouse_left_clicked && !app.is_click_consumed() {
-            for (i, (_, msg)) in self.options.iter().enumerate() {
-                let option_rect = Rectangle {
-                    pos: vec2(self.rect.pos.x, self.rect.pos.y + 28.0 + i as f32 * 28.0),
-                    size: vec2(self.rect.size.x, 28.0),
-                };
-                if app.mouse_over(&option_rect) {
-                    self.selected = Some(i);
-                    self.open = false;
-                    msgq.push(msg.clone());
-                    app.consume_click();
-                    return;
-                }
-            }
-            // Click within menu area but not on an option, consume to block passthrough
-            let menu_rect = Rectangle {
-                pos: vec2(self.rect.pos.x, self.rect.pos.y + 28.0),
-                size: vec2(self.rect.size.x, self.options.len() as f32 * 28.0),
-            };
-            if app.mouse_over(&menu_rect) {
-                app.consume_click();
-            } else {
-                // Click outside the whole dropdown, close it and let click reach its target
-                self.open = false;
-            }
-        }
+        self.handle_overlay(&app.input, &|r| app.mouse_over(r), msgq);
     }
 
     fn update(&mut self, app: &App, _msgq: &mut MsgQueue<Msg>) {
-        let header_rect = Rectangle {
-            pos: self.rect.pos,
-            size: vec2(self.rect.size.x, 28.0),
-        };
-        self.is_hovered = app.mouse_over(&header_rect);
-        if self.is_hovered && app.mouse_left_clicked && !app.is_click_consumed() {
-            self.open = !self.open;
-            app.consume_click();
-        }
+        self.handle(&app.input, &|r| app.mouse_over(r));
     }
 
     fn render(&self, app: &App) {
-        // Header
-        let selected_label = self
-            .selected
-            .and_then(|i| self.options.get(i))
-            .map(|(s, _)| s.as_str())
-            .unwrap_or(&self.label);
+        let r = &app.renderer;
+        let header = self.header_rect();
 
-        app.renderer.set_color(if self.is_hovered && !self.open {
+        let fill = if self.is_hovered && !self.open {
             self.hover_color
         } else {
             self.background_color
-        });
-        app.renderer.fill_rect(Rectangle {
-            pos: self.rect.pos,
-            size: vec2(self.rect.size.x, 28.0),
-        });
-        app.renderer.set_color(self.border_color);
-        app.renderer.draw_rect(
-            Rectangle {
-                pos: self.rect.pos,
-                size: vec2(self.rect.size.x, 28.0),
-            },
-            1.0,
-        );
+        };
+        r.fill_rect(header, fill);
+        r.draw_rect(header, 1.0, self.border_color);
+        r.draw_text(header.pos + TEXT_PAD, self.shown_label(), self.text_color);
 
-        let font = app.renderer.get_current_font().unwrap();
-        app.renderer.set_color(self.text_color);
-        font.draw(
-            self.rect.pos + vec2(6.0, 6.0),
-            &format!("{} ▾", selected_label),
-            &app.renderer,
+        let arrow = vec2(
+            header.pos.x + header.size.x - ROW_H * 0.5,
+            header.pos.y + ROW_H * 0.5,
         );
+        let rotation = if self.open { -FRAC_PI_2 } else { FRAC_PI_2 };
+        r.fill_poly(arrow, 3, 5.0, rotation, self.text_color);
 
-        // Push options to a higher draw layer so they render on top of all sibling widgets
         if self.open {
-            app.renderer.set_draw_layer(10);
+            r.set_draw_layer(10);
             for (i, (label, _)) in self.options.iter().enumerate() {
-                let option_rect = Rectangle {
-                    pos: vec2(self.rect.pos.x, self.rect.pos.y + 28.0 + i as f32 * 28.0),
-                    size: vec2(self.rect.size.x, 28.0),
-                };
-                let hovered = app.mouse_over(&option_rect);
-                app.renderer.set_color(if hovered {
+                let option_rect = self.option_rect(i);
+                let fill = if app.mouse_over(&option_rect) || self.selected == Some(i) {
                     self.hover_color
                 } else {
                     self.background_color
-                });
-                app.renderer.fill_rect(option_rect);
-                app.renderer.set_color(self.border_color);
-                app.renderer.draw_rect(option_rect, 1.0);
-                app.renderer.set_color(self.text_color);
-                font.draw(option_rect.pos + vec2(6.0, 6.0), label, &app.renderer);
+                };
+                r.fill_rect(option_rect, fill);
+                r.draw_rect(option_rect, 1.0, self.border_color);
+                r.draw_text(option_rect.pos + TEXT_PAD, label, self.text_color);
             }
-            app.renderer.set_draw_layer(0);
+            r.set_draw_layer(0);
         }
     }
 
     fn size(&self) -> Vec2 {
         // Only report header height to layout, dropdown overlaps when open
-        vec2(self.rect.size.x, 28.0)
+        self.rect.size
     }
 
     fn layout(&mut self, pos: Vec2) {
         self.rect.pos = pos;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::test_util::{click_at, msgs, over};
+
+    fn dropdown() -> Dropdown<u32> {
+        let mut d = Dropdown::new("Pick", 100.0, vec![("a", 10), ("b", 20), ("c", 30)]);
+        d.layout(vec2(0.0, 0.0));
+        d
+    }
+
+    fn click(d: &mut Dropdown<u32>, x: f32, y: f32) -> (Vec<u32>, bool) {
+        let input = click_at(x, y);
+        let mut q = MsgQueue::new();
+        d.handle_overlay(&input, &over(&input), &mut q);
+        d.handle(&input, &over(&input));
+        (msgs(q), input.is_click_consumed())
+    }
+
+    #[test]
+    fn it_only_reports_the_header_to_layout() {
+        let d = dropdown();
+        assert_eq!(Widget::<u32>::size(&d), vec2(100.0, ROW_H));
+    }
+
+    #[test]
+    fn options_stack_under_the_header() {
+        let mut d = dropdown();
+        d.layout(vec2(5.0, 50.0));
+        assert_eq!(d.option_rect(0), Rectangle::new(5.0, 78.0, 100.0, ROW_H));
+        assert_eq!(d.option_rect(2), Rectangle::new(5.0, 134.0, 100.0, ROW_H));
+        assert_eq!(d.menu_rect(), Rectangle::new(5.0, 78.0, 100.0, ROW_H * 3.0));
+    }
+
+    #[test]
+    fn clicking_the_header_opens_it_and_takes_the_click() {
+        let mut d = dropdown();
+        assert_eq!(click(&mut d, 10.0, 10.0), (vec![], true));
+        assert!(d.is_open());
+    }
+
+    #[test]
+    fn clicking_the_header_again_closes_it() {
+        let mut d = dropdown();
+        click(&mut d, 10.0, 10.0);
+        assert_eq!(click(&mut d, 10.0, 10.0), (vec![], true));
+        assert!(!d.is_open());
+    }
+
+    #[test]
+    fn picking_an_option_selects_it_sends_its_message_and_closes() {
+        let mut d = dropdown();
+        click(&mut d, 10.0, 10.0);
+        assert_eq!(click(&mut d, 10.0, ROW_H * 2.5), (vec![20], true));
+        assert!(!d.is_open());
+        assert_eq!(d.selected_index(), Some(1));
+        assert_eq!(d.shown_label(), "b");
+    }
+
+    #[test]
+    fn clicking_elsewhere_closes_it_and_lets_the_click_through() {
+        let mut d = dropdown();
+        click(&mut d, 10.0, 10.0);
+        assert_eq!(click(&mut d, 300.0, 300.0), (vec![], false));
+        assert!(!d.is_open());
+        assert_eq!(d.selected_index(), None);
+    }
+
+    #[test]
+    fn options_ignore_clicks_while_closed() {
+        let mut d = dropdown();
+        assert_eq!(click(&mut d, 10.0, ROW_H * 1.5), (vec![], false));
+        assert_eq!(d.selected_index(), None);
+    }
+
+    #[test]
+    fn a_click_something_else_took_leaves_it_alone() {
+        let mut d = dropdown();
+        click(&mut d, 10.0, 10.0);
+        let input = click_at(10.0, ROW_H * 1.5);
+        input.consume_click();
+        let mut q = MsgQueue::new();
+        d.handle_overlay(&input, &over(&input), &mut q);
+        d.handle(&input, &over(&input));
+        assert!(q.is_empty());
+        assert!(d.is_open());
+    }
+
+    #[test]
+    fn the_label_shows_until_something_is_selected() {
+        let d = dropdown();
+        assert_eq!(d.shown_label(), "Pick");
+        assert_eq!(dropdown().selected(Some(2)).shown_label(), "c");
+        assert_eq!(dropdown().selected(Some(9)).shown_label(), "Pick");
     }
 }

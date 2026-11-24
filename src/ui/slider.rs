@@ -1,14 +1,21 @@
 use std::{cell::Cell, marker::PhantomData, rc::Rc};
 
-use apricot::{app::App, rectangle::Rectangle};
-use nalgebra_glm::{vec2, vec4, Vec2, Vec4};
+use nalgebra_glm::{vec4, Vec2, Vec4};
 
-use crate::ui::{msg::MsgQueue, style::Style, widget::Widget};
+use crate::{
+    app::App,
+    geometry::rectangle::Rectangle,
+    input::{Input, MouseButton},
+    ui::{msg::MsgQueue, style::Style, widget::Widget},
+};
+
+const TRACK: f32 = 4.0;
 
 pub struct Slider<Msg> {
     rect: Rectangle,
     value: Rc<Cell<f32>>, // normalized 0..1
     dragging: bool,
+    was_down: bool,
     track_color: Vec4,
     knob_color: Vec4,
     _msg: PhantomData<Msg>,
@@ -18,11 +25,12 @@ impl<Msg> Slider<Msg> {
     pub fn new(size: Vec2, value: Rc<Cell<f32>>) -> Self {
         Self {
             rect: Rectangle {
-                pos: vec2(0.0, 0.0),
+                pos: Vec2::zeros(),
                 size,
             },
             value,
             dragging: false,
+            was_down: false,
             track_color: vec4(1.0, 1.0, 0.0, 1.0),
             knob_color: vec4(1.0, 1.0, 0.0, 1.0),
             _msg: PhantomData,
@@ -31,8 +39,12 @@ impl<Msg> Slider<Msg> {
 
     pub fn use_style(mut self, style: &Style) -> Self {
         self.track_color = style.border;
-        self.knob_color = style.border;
+        self.knob_color = style.accent;
         self
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        self.dragging
     }
 
     fn value_at(&self, pos: Vec2) -> f32 {
@@ -40,46 +52,151 @@ impl<Msg> Slider<Msg> {
     }
 
     fn knob_x(&self) -> f32 {
-        self.rect.pos.x + self.value.get() * self.rect.size.x
+        self.rect.pos.x + self.value.get().clamp(0.0, 1.0) * self.rect.size.x
+    }
+
+    fn handle(&mut self, input: &Input, over: &dyn Fn(&Rectangle) -> bool) {
+        let down = input.mouse_down(MouseButton::Left);
+        let pressed = down && !self.was_down;
+        self.was_down = down;
+
+        let hovered = over(&self.rect);
+        if pressed && hovered && !input.is_click_consumed() {
+            self.dragging = true;
+        }
+        let clicked = hovered && input.take_click();
+        if self.dragging || clicked {
+            self.value.set(self.value_at(input.mouse_pos));
+        }
+        if !down {
+            self.dragging = false;
+        }
     }
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Slider<Msg> {
     fn update(&mut self, app: &App, _msgq: &mut MsgQueue<Msg>) {
-        if !app.is_click_consumed() {
-            if (app.mouse_left_dragging || app.mouse_left_clicked) && app.mouse_over(&self.rect) {
-                self.dragging = true;
-            }
-            if !app.mouse_left_dragging {
-                self.dragging = false;
-            }
-        }
-        if self.dragging {
-            self.value.set(self.value_at(app.mouse_pos));
-        }
+        self.handle(&app.input, &|r| app.mouse_over(r));
     }
 
     fn render(&self, app: &App) {
-        const TRACK: f32 = 4.0;
+        let r = &app.renderer;
         let cy = self.rect.pos.y + self.rect.size.y * 0.5;
-
-        app.renderer.set_color(self.track_color);
-        app.renderer.fill_rect(Rectangle::new(
-            self.rect.pos.x,
-            cy - TRACK * 0.5,
-            self.rect.size.x,
-            TRACK,
-        ));
-
-        app.renderer.set_color(self.knob_color);
-        app.renderer
-            .fill_rect(Rectangle::new(self.knob_x() - 3.0, cy - 8.0, 6.0, 16.0));
+        r.fill_rect(
+            Rectangle::new(self.rect.pos.x, cy - TRACK * 0.5, self.rect.size.x, TRACK),
+            self.track_color,
+        );
+        r.fill_rect(
+            Rectangle::new(self.knob_x() - 3.0, cy - 8.0, 6.0, 16.0),
+            self.knob_color,
+        );
     }
 
     fn size(&self) -> Vec2 {
         self.rect.size
     }
+
     fn layout(&mut self, pos: Vec2) {
         self.rect.pos = pos
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::test_util::{click_at, left_down, left_up, motion, over, tick};
+    use nalgebra_glm::vec2;
+
+    fn slider() -> (Slider<u32>, Rc<Cell<f32>>) {
+        let value = Rc::new(Cell::new(0.5));
+        let mut s = Slider::new(vec2(200.0, 20.0), value.clone());
+        Widget::<u32>::layout(&mut s, vec2(100.0, 0.0));
+        (s, value)
+    }
+
+    fn step(s: &mut Slider<u32>, input: &mut Input, events: &[sdl2::event::Event]) {
+        tick(input, events);
+        s.handle(input, &over(input));
+    }
+
+    #[test]
+    fn value_at_runs_zero_to_one_across_the_track_and_clamps() {
+        let (s, _) = slider();
+        assert_eq!(s.value_at(vec2(100.0, 0.0)), 0.0);
+        assert_eq!(s.value_at(vec2(150.0, 0.0)), 0.25);
+        assert_eq!(s.value_at(vec2(300.0, 0.0)), 1.0);
+        assert_eq!(s.value_at(vec2(0.0, 0.0)), 0.0);
+        assert_eq!(s.value_at(vec2(900.0, 0.0)), 1.0);
+    }
+
+    #[test]
+    fn the_knob_sits_at_the_value() {
+        let (s, value) = slider();
+        assert_eq!(s.knob_x(), 200.0);
+        value.set(2.0);
+        assert_eq!(s.knob_x(), 300.0);
+    }
+
+    #[test]
+    fn pressing_and_dragging_follows_the_mouse_even_off_the_end() {
+        let (mut s, value) = slider();
+        let mut input = Input::default();
+        step(
+            &mut s,
+            &mut input,
+            &[motion(150.0, 10.0), left_down(150.0, 10.0)],
+        );
+        assert!(s.is_dragging());
+        assert_eq!(value.get(), 0.25);
+
+        step(&mut s, &mut input, &[motion(250.0, 80.0)]);
+        assert_eq!(value.get(), 0.75);
+
+        step(&mut s, &mut input, &[motion(500.0, 80.0)]);
+        assert_eq!(value.get(), 1.0);
+
+        step(
+            &mut s,
+            &mut input,
+            &[motion(120.0, 80.0), left_up(120.0, 80.0)],
+        );
+        assert!(!s.is_dragging());
+        assert_eq!(value.get(), 0.1);
+
+        step(&mut s, &mut input, &[motion(250.0, 10.0)]);
+        assert_eq!(value.get(), 0.1);
+    }
+
+    #[test]
+    fn pressing_elsewhere_and_dragging_onto_it_does_nothing() {
+        let (mut s, value) = slider();
+        let mut input = Input::default();
+        step(
+            &mut s,
+            &mut input,
+            &[motion(10.0, 10.0), left_down(10.0, 10.0)],
+        );
+        step(&mut s, &mut input, &[motion(150.0, 10.0)]);
+        assert!(!s.is_dragging());
+        assert_eq!(value.get(), 0.5);
+    }
+
+    #[test]
+    fn a_quick_click_jumps_to_where_it_landed_and_takes_the_click() {
+        let (mut s, value) = slider();
+        let input = click_at(250.0, 10.0);
+        s.handle(&input, &over(&input));
+        assert_eq!(value.get(), 0.75);
+        assert!(input.is_click_consumed());
+        assert!(!s.is_dragging());
+    }
+
+    #[test]
+    fn a_click_something_else_took_is_ignored() {
+        let (mut s, value) = slider();
+        let input = click_at(250.0, 10.0);
+        input.consume_click();
+        s.handle(&input, &over(&input));
+        assert_eq!(value.get(), 0.5);
     }
 }

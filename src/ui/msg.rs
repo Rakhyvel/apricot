@@ -17,6 +17,20 @@ impl<Msg> MsgQueue<Msg> {
     pub fn push(&mut self, msg: Msg) {
         self.queue.push_back(msg);
     }
+
+    pub fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+}
+
+impl<Msg> Default for MsgQueue<Msg> {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<Msg> IntoIterator for MsgQueue<Msg> {
@@ -24,5 +38,29 @@ impl<Msg> IntoIterator for MsgQueue<Msg> {
     type IntoIter = std::collections::vec_deque::IntoIter<Msg>;
     fn into_iter(self) -> Self::IntoIter {
         self.queue.into_iter()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_queue_is_empty() {
+        let q: MsgQueue<u32> = MsgQueue::default();
+        assert!(q.is_empty());
+        assert_eq!(q.len(), 0);
+        assert_eq!(q.into_iter().count(), 0);
+    }
+
+    #[test]
+    fn messages_come_out_in_the_order_they_went_in() {
+        let mut q = MsgQueue::new();
+        for msg in [3, 1, 2] {
+            q.push(msg);
+        }
+        assert_eq!(q.len(), 3);
+        assert!(!q.is_empty());
+        assert_eq!(q.into_iter().collect::<Vec<_>>(), [3, 1, 2]);
     }
 }

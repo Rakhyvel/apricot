@@ -46,18 +46,8 @@ impl ProgressBar {
         self
     }
 
-    pub fn fill_color(mut self, fill_color: Vec4) -> Self {
-        self.fill_color = fill_color;
-        self
-    }
-
     pub fn border(mut self, color: Vec4, width: f32) -> Self {
         self.border = Some((color, width));
-        self
-    }
-
-    pub fn filled_border(mut self, color: Vec4, width: f32) -> Self {
-        self.filled_border = Some((color, width));
         self
     }
 

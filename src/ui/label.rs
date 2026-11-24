@@ -63,10 +63,6 @@ impl Label {
         self
     }
 
-    pub fn text(&self) -> &str {
-        &self.label
-    }
-
     fn sync(&mut self) -> bool {
         if let Some(color_source) = &self.color_source {
             self.color = *color_source.borrow();
@@ -132,7 +128,7 @@ mod tests {
     fn a_plain_label_never_changes() {
         let mut l = label("hi").color(vec4(1.0, 0.0, 0.0, 1.0));
         assert!(!l.sync());
-        assert_eq!(l.text(), "hi");
+        assert_eq!(l.label, "hi");
         assert_eq!(l.color, vec4(1.0, 0.0, 0.0, 1.0));
     }
 
@@ -151,11 +147,11 @@ mod tests {
     fn a_bound_label_picks_up_new_text() {
         let src = Rc::new(RefCell::new("one".to_string()));
         let mut l = bound(&src);
-        assert_eq!(l.text(), "one");
+        assert_eq!(l.label, "one");
         assert!(!l.sync());
         *src.borrow_mut() = "two".into();
         assert!(l.sync());
-        assert_eq!(l.text(), "two");
+        assert_eq!(l.label, "two");
         assert!(!l.sync());
     }
 

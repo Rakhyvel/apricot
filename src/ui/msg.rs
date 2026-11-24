@@ -17,14 +17,6 @@ impl<Msg> MsgQueue<Msg> {
     pub fn push(&mut self, msg: Msg) {
         self.queue.push_back(msg);
     }
-
-    pub fn len(&self) -> usize {
-        self.queue.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.queue.is_empty()
-    }
 }
 
 impl<Msg> Default for MsgQueue<Msg> {
@@ -48,8 +40,8 @@ mod tests {
     #[test]
     fn a_new_queue_is_empty() {
         let q: MsgQueue<u32> = MsgQueue::default();
-        assert!(q.is_empty());
-        assert_eq!(q.len(), 0);
+        assert!(q.queue.is_empty());
+        assert_eq!(q.queue.len(), 0);
         assert_eq!(q.into_iter().count(), 0);
     }
 
@@ -59,8 +51,8 @@ mod tests {
         for msg in [3, 1, 2] {
             q.push(msg);
         }
-        assert_eq!(q.len(), 3);
-        assert!(!q.is_empty());
+        assert_eq!(q.queue.len(), 3);
+        assert!(!q.queue.is_empty());
         assert_eq!(q.into_iter().collect::<Vec<_>>(), [3, 1, 2]);
     }
 }

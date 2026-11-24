@@ -7,7 +7,7 @@ use crate::{
 };
 
 pub struct VRule {
-    pub color: Vec4,
+    color: Vec4,
     rect: Rectangle,
 }
 

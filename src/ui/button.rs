@@ -45,7 +45,7 @@ pub struct Button<Msg> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum ButtonContent {
+enum ButtonContent {
     Text(String),
     Icon(Icon), // TODO: An actual polygon mesh instead of these fixed icons
                 // TODO: Image buttons
@@ -60,7 +60,7 @@ pub enum Icon {
 }
 
 impl ButtonContent {
-    pub fn draw(&self, rect: &Rectangle, color: Vec4, renderer: &RenderContext) {
+    fn draw(&self, rect: &Rectangle, color: Vec4, renderer: &RenderContext) {
         match self {
             ButtonContent::Text(str) => {
                 let text_size = renderer.measure_text(str);
@@ -195,11 +195,6 @@ impl<Msg> Button<Msg> {
         self
     }
 
-    pub fn hovered_color(mut self, hovered_color: Vec4) -> Self {
-        self.hovered_color = hovered_color;
-        self
-    }
-
     pub fn use_style(mut self, style: &Style) -> Self {
         self.text_color = style.text;
         self.inactive_text_color = style.text_disabled;
@@ -234,20 +229,6 @@ impl<Msg> Button<Msg> {
         self.border = None;
         self.inactive_border = None;
         self
-    }
-
-    pub fn use_style_if(self, style: &Style, condition: bool) -> Self {
-        if !condition {
-            return self;
-        }
-        self.use_style(style)
-    }
-
-    pub fn use_style_accented_if(self, style: &Style, condition: bool) -> Self {
-        if !condition {
-            return self;
-        }
-        self.use_style_accented(style)
     }
 
     pub fn on_click(mut self, msg: Msg) -> Self {
@@ -443,11 +424,6 @@ mod tests {
 
         let link = button().use_style_link(&STYLE);
         assert_eq!(link.colors(), (CLEAR, STYLE.accent, None));
-
-        let skipped = button().use_style_accented_if(&STYLE, false);
-        assert_eq!(skipped.colors().0, STYLE.surface);
-        let plain: Button<u32> = Button::text(vec2(1.0, 1.0), "").use_style_if(&STYLE, true);
-        assert_eq!(plain.colors().0, STYLE.surface);
     }
 
     #[test]

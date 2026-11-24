@@ -43,10 +43,6 @@ impl<Msg> Slider<Msg> {
         self
     }
 
-    pub fn is_dragging(&self) -> bool {
-        self.dragging
-    }
-
     fn value_at(&self, pos: Vec2) -> f32 {
         ((pos.x - self.rect.pos.x) / self.rect.size.x).clamp(0.0, 1.0)
     }
@@ -157,7 +153,7 @@ mod tests {
             &mut input,
             &[motion(150, 10, 0, 0), mouse_down(Left, 150, 10)],
         );
-        assert!(s.is_dragging());
+        assert!(s.dragging);
         assert_eq!(value.get(), 0.25);
 
         step(&mut s, &mut input, &[motion(250, 80, 0, 0)]);
@@ -171,7 +167,7 @@ mod tests {
             &mut input,
             &[motion(120, 80, 0, 0), mouse_up(Left, 120, 80)],
         );
-        assert!(!s.is_dragging());
+        assert!(!s.dragging);
         assert_eq!(value.get(), 0.1);
 
         step(&mut s, &mut input, &[motion(250, 10, 0, 0)]);
@@ -188,7 +184,7 @@ mod tests {
             &[motion(10, 10, 0, 0), mouse_down(Left, 10, 10)],
         );
         step(&mut s, &mut input, &[motion(150, 10, 0, 0)]);
-        assert!(!s.is_dragging());
+        assert!(!s.dragging);
         assert_eq!(value.get(), 0.5);
     }
 
@@ -199,7 +195,7 @@ mod tests {
         s.handle(&input, &over(&input));
         assert_eq!(value.get(), 0.75);
         assert!(input.is_click_consumed());
-        assert!(!s.is_dragging());
+        assert!(!s.dragging);
     }
 
     #[test]

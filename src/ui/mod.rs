@@ -1,28 +1,28 @@
-// TODO: Been seeing on X that some UI libs hash the widgets based on their position and size and stuff, something to look into? How would it help?
+// TODO: Been seeing on X that some UI libs hash the widgets based on their position and size and stuff, something to look into? Would help keep UI widget state in between rebuilds
 
-pub mod anchor;
-pub mod button;
-pub mod container;
-pub mod dropdown;
-pub mod hrule;
-pub mod label;
-pub mod modal;
-pub mod msg;
-pub mod oklch;
-pub mod progress_bar;
-pub mod scroll_container;
-pub mod shape;
-pub mod slider;
-pub mod style;
-pub mod toggle;
-pub mod vrule;
-pub mod widget;
+mod anchor;
+mod button;
+mod container;
+mod dropdown;
+mod hrule;
+mod label;
+mod modal;
+mod msg;
+mod oklch;
+mod progress_bar;
+mod scroll_container;
+mod shape;
+mod slider;
+mod style;
+mod toggle;
+mod vrule;
+mod widget;
 
 #[cfg(test)]
 mod test_util;
 
 pub use anchor::{Anchor, AnchorPoint};
-pub use button::{Button, ButtonContent, Icon};
+pub use button::{Button, Icon};
 pub use container::{Align, Container, Flow, Justify};
 pub use dropdown::Dropdown;
 pub use hrule::HRule;

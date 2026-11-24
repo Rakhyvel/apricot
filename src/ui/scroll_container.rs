@@ -30,10 +30,6 @@ impl<Msg: Clone + 'static> ScrollContainer<Msg> {
         retval
     }
 
-    pub fn offset(&self) -> Vec2 {
-        self.offset
-    }
-
     fn max_offset(&self) -> f32 {
         (self.content_size.y - self.rect.size.y).max(0.0)
     }
@@ -101,7 +97,7 @@ mod tests {
     #[test]
     fn it_starts_at_the_top() {
         let (s, pos) = scroller(300.0);
-        assert_eq!(s.offset(), Vec2::zeros());
+        assert_eq!(s.offset, Vec2::zeros());
         assert_eq!(pos.get(), vec2(10.0, 20.0));
         assert_eq!(Widget::<u32>::size(&s), vec2(100.0, 100.0));
     }
@@ -110,7 +106,7 @@ mod tests {
     fn scrolling_down_moves_the_content_up() {
         let (mut s, pos) = scroller(300.0);
         s.scroll_by(-1.0);
-        assert_eq!(s.offset(), vec2(0.0, SCROLL_SENSITIVITY));
+        assert_eq!(s.offset, vec2(0.0, SCROLL_SENSITIVITY));
         assert_eq!(pos.get(), vec2(10.0, 20.0 - SCROLL_SENSITIVITY));
     }
 
@@ -118,17 +114,17 @@ mod tests {
     fn scrolling_stops_at_both_ends() {
         let (mut s, pos) = scroller(300.0);
         s.scroll_by(-100.0);
-        assert_eq!(s.offset().y, 200.0);
+        assert_eq!(s.offset.y, 200.0);
         assert_eq!(pos.get().y, -180.0);
         s.scroll_by(100.0);
-        assert_eq!(s.offset().y, 0.0);
+        assert_eq!(s.offset.y, 0.0);
     }
 
     #[test]
     fn content_shorter_than_the_view_never_scrolls() {
         let (mut s, pos) = scroller(40.0);
         s.scroll_by(-3.0);
-        assert_eq!(s.offset().y, 0.0);
+        assert_eq!(s.offset.y, 0.0);
         assert_eq!(pos.get(), vec2(10.0, 20.0));
     }
 }

@@ -148,21 +148,13 @@ impl<Msg: Clone + 'static> Container<Msg> {
         self.children.push(Box::new(child));
         self.layout(self.rect.pos);
     }
-
-    pub fn len(&self) -> usize {
-        self.children.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.children.is_empty()
-    }
 }
 
 #[macro_export]
 macro_rules! container {
     ($($widget:expr),* $(,)?) => {
-        $crate::ui::container::Container::new(vec![
-            $(Box::new($widget) as Box<dyn $crate::ui::widget::Widget<_>>),*
+        $crate::ui::Container::new(vec![
+            $(Box::new($widget) as Box<dyn $crate::ui::Widget<_>>),*
         ])
     }
 }
@@ -516,7 +508,7 @@ mod tests {
     #[test]
     fn an_empty_container_is_just_its_padding() {
         let c: Container<u32> = Container::new(vec![]);
-        assert!(c.is_empty());
+        assert!(c.children.is_empty());
         assert_eq!(c.size(), vec2(16.0, 16.0));
     }
 
@@ -526,7 +518,7 @@ mod tests {
         let mut c = Container::new(children);
         let (stub, pos) = Stub::new(10.0, 10.0);
         c.push(stub);
-        assert_eq!(c.len(), 4);
+        assert_eq!(c.children.len(), 4);
         assert_eq!(pos.get(), vec2(8.0, 92.0));
         assert_eq!(c.size(), vec2(76.0, 110.0));
     }
@@ -535,7 +527,7 @@ mod tests {
     fn the_macro_boxes_mixed_widgets() {
         let (stub, pos) = Stub::new(10.0, 10.0);
         let c: Container<u32> = crate::container![HRule::new(Vec4::zeros(), 2.0, 50.0), stub];
-        assert_eq!(c.len(), 2);
+        assert_eq!(c.children.len(), 2);
         assert_eq!(pos.get(), vec2(8.0, 18.0));
         assert_eq!(c.size(), vec2(66.0, 36.0));
     }

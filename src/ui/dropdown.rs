@@ -88,14 +88,6 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
         self
     }
 
-    pub fn is_open(&self) -> bool {
-        self.open
-    }
-
-    pub fn selected_index(&self) -> Option<usize> {
-        self.selected
-    }
-
     fn header_rect(&self) -> Rectangle {
         self.rect
     }
@@ -285,7 +277,7 @@ mod tests {
     fn clicking_the_header_opens_it_and_takes_the_click() {
         let mut d = dropdown();
         assert_eq!(click(&mut d, 10.0, 10.0), (vec![], true));
-        assert!(d.is_open());
+        assert!(d.open);
     }
 
     #[test]
@@ -293,7 +285,7 @@ mod tests {
         let mut d = dropdown();
         click(&mut d, 10.0, 10.0);
         assert_eq!(click(&mut d, 10.0, 10.0), (vec![], true));
-        assert!(!d.is_open());
+        assert!(!d.open);
     }
 
     #[test]
@@ -301,8 +293,8 @@ mod tests {
         let mut d = dropdown();
         click(&mut d, 10.0, 10.0);
         assert_eq!(click(&mut d, 10.0, ROW * 2.5), (vec![20], true));
-        assert!(!d.is_open());
-        assert_eq!(d.selected_index(), Some(1));
+        assert!(!d.open);
+        assert_eq!(d.selected, Some(1));
         assert_eq!(d.shown_label(), "b");
     }
 
@@ -311,15 +303,15 @@ mod tests {
         let mut d = dropdown();
         click(&mut d, 10.0, 10.0);
         assert_eq!(click(&mut d, 300.0, 300.0), (vec![], false));
-        assert!(!d.is_open());
-        assert_eq!(d.selected_index(), None);
+        assert!(!d.open);
+        assert_eq!(d.selected, None);
     }
 
     #[test]
     fn options_ignore_clicks_while_closed() {
         let mut d = dropdown();
         assert_eq!(click(&mut d, 10.0, ROW * 1.5), (vec![], false));
-        assert_eq!(d.selected_index(), None);
+        assert_eq!(d.selected, None);
     }
 
     #[test]
@@ -331,8 +323,8 @@ mod tests {
         let mut q = MsgQueue::new();
         d.handle_overlay(&input, &over(&input), &mut q);
         d.handle(&input, &over(&input));
-        assert!(q.is_empty());
-        assert!(d.is_open());
+        assert!(msgs(q).is_empty());
+        assert!(d.open);
     }
 
     #[test]

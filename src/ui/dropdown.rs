@@ -3,12 +3,13 @@ use nalgebra_glm::Vec2;
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    input::Input,
+    input::MouseButton,
     render::{assets::FontId, text::Font, RenderContext},
     ui::{
         icon::{draw_icon, Icon},
+        pointer::Pointer,
         style::{Border, Look, Style, STYLE},
-        widget::{with_font, MsgQueue, Widget},
+        widget::{with_font, MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -21,6 +22,7 @@ pub struct Dropdown<Msg> {
     open: bool,
     selected: Option<usize>,
     is_hovered: bool,
+    hovered_option: Option<usize>,
     font_id: FontId,
     row_h: f32,
     normal: Look,
@@ -61,6 +63,7 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
             open: false,
             selected: None,
             is_hovered: false,
+            hovered_option: None,
             font_id,
             row_h,
             normal,
@@ -123,31 +126,29 @@ impl<Msg: Clone + 'static> Dropdown<Msg> {
             .map_or(&self.label, |(s, _)| s)
     }
 
-    fn handle_overlay(
-        &mut self,
-        input: &Input,
-        over: &dyn Fn(&Rectangle) -> bool,
-        msgq: &mut MsgQueue<Msg>,
-    ) {
-        if !self.open
-            || !input.mouse_clicked(crate::input::MouseButton::Left)
-            || input.is_click_consumed()
-        {
+    fn option_under(&self, pointer: Pointer) -> Option<usize> {
+        (0..self.options.len()).find(|&i| pointer.over(&self.option_rect(i)))
+    }
+
+    fn handle_overlay(&mut self, pointer: Pointer, msgq: &mut MsgQueue<Msg>) {
+        let input = pointer.input();
+        self.hovered_option = self.open.then(|| self.option_under(pointer)).flatten();
+        if !self.open || !input.mouse_clicked(MouseButton::Left) || input.is_click_consumed() {
             return;
         }
-        if let Some(i) = (0..self.options.len()).find(|&i| over(&self.option_rect(i))) {
+        if let Some(i) = self.hovered_option {
             self.selected = Some(i);
             msgq.push(self.options[i].1.clone());
         }
-        if over(&self.menu_rect()) || over(&self.header_rect()) {
+        if pointer.over(&self.menu_rect()) || pointer.over(&self.header_rect()) {
             input.consume_click();
         }
         self.open = false;
     }
 
-    fn handle(&mut self, input: &Input, over: &dyn Fn(&Rectangle) -> bool) {
-        self.is_hovered = over(&self.header_rect());
-        if self.is_hovered && input.take_click() {
+    fn handle(&mut self, pointer: Pointer) {
+        self.is_hovered = pointer.over(&self.header_rect());
+        if self.is_hovered && pointer.input().take_click() {
             self.open = !self.open;
         }
     }
@@ -173,12 +174,12 @@ fn looks(style: &Style) -> (Look, Look) {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
-    fn overlay_update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
-        self.handle_overlay(&app.input, &|r| app.mouse_over(r), msgq);
+    fn overlay_update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
+        self.handle_overlay(cx.pointer(), msgq);
     }
 
-    fn update(&mut self, app: &App, _msgq: &mut MsgQueue<Msg>) {
-        self.handle(&app.input, &|r| app.mouse_over(r));
+    fn update(&mut self, cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
+        self.handle(cx.pointer());
     }
 
     fn render(&self, app: &App) {
@@ -203,7 +204,7 @@ impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
             r.with_draw_layer(10, || {
                 for (i, (label, _)) in self.options.iter().enumerate() {
                     let option_rect = self.option_rect(i);
-                    let look = if app.mouse_over(&option_rect) || self.selected == Some(i) {
+                    let look = if self.hovered_option == Some(i) || self.selected == Some(i) {
                         self.hovered
                     } else {
                         self.normal
@@ -231,7 +232,7 @@ mod tests {
     use crate::{
         registry::Handle,
         render::text::{test_font, test_font_with_height},
-        ui::test_util::{click_at, hover_at, msgs, over},
+        ui::test_util::{click_at, hover_at, msgs, pointer},
     };
     use nalgebra_glm::vec2;
 
@@ -256,8 +257,8 @@ mod tests {
     fn click(d: &mut Dropdown<u32>, x: f32, y: f32) -> (Vec<u32>, bool) {
         let input = click_at(x, y);
         let mut q = MsgQueue::new();
-        d.handle_overlay(&input, &over(&input), &mut q);
-        d.handle(&input, &over(&input));
+        d.handle_overlay(pointer(&input), &mut q);
+        d.handle(pointer(&input));
         (msgs(q), input.is_click_consumed())
     }
 
@@ -345,8 +346,8 @@ mod tests {
         let input = click_at(10.0, ROW * 1.5);
         input.consume_click();
         let mut q = MsgQueue::new();
-        d.handle_overlay(&input, &over(&input), &mut q);
-        d.handle(&input, &over(&input));
+        d.handle_overlay(pointer(&input), &mut q);
+        d.handle(pointer(&input));
         assert!(msgs(q).is_empty());
         assert!(d.open);
     }
@@ -357,11 +358,29 @@ mod tests {
         assert_eq!(d.normal.fill, STYLE.surface);
         assert_eq!(d.header_look(), d.normal);
         let input = hover_at(10.0, 10.0);
-        d.handle(&input, &over(&input));
+        d.handle(pointer(&input));
         assert_eq!(d.header_look(), d.hovered);
         assert_eq!(d.hovered.fill, STYLE.surface_hover);
         click(&mut d, 10.0, 10.0);
         assert_eq!(d.header_look(), d.normal);
+    }
+
+    #[test]
+    fn only_an_open_menu_has_a_hovered_option_and_a_captured_pointer_has_none() {
+        let mut d = dropdown();
+        let mut q = MsgQueue::new();
+        let input = hover_at(10.0, ROW * 2.5);
+        d.handle_overlay(pointer(&input), &mut q);
+        assert_eq!(d.hovered_option, None);
+
+        click(&mut d, 10.0, 10.0);
+        d.handle_overlay(pointer(&input), &mut q);
+        assert_eq!(d.hovered_option, Some(1));
+
+        input.capture_pointer();
+        d.handle_overlay(pointer(&input), &mut q);
+        assert_eq!(d.hovered_option, None);
+        assert!(msgs(q).is_empty());
     }
 
     #[test]

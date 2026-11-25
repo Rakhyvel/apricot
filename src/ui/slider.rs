@@ -5,11 +5,11 @@ use nalgebra_glm::Vec2;
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    input::{Input, MouseButton},
     ui::{
         bind::Bound,
+        pointer::{Drag, Pointer},
         style::{Look, Style, STYLE},
-        widget::{MsgQueue, Widget},
+        widget::{MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -18,8 +18,7 @@ const TRACK: f32 = 4.0;
 pub struct Slider<Msg> {
     rect: Rectangle,
     value: Bound<f32>, // normalized 0..1
-    dragging: bool,
-    was_down: bool,
+    drag: Drag,
     track: Look,
     knob: Look,
     _msg: PhantomData<Msg>,
@@ -34,8 +33,7 @@ impl<Msg> Slider<Msg> {
                 size,
             },
             value: value.into(),
-            dragging: false,
-            was_down: false,
+            drag: Drag::default(),
             track,
             knob,
             _msg: PhantomData,
@@ -55,21 +53,9 @@ impl<Msg> Slider<Msg> {
         self.rect.pos.x + self.value.unit() * self.rect.size.x
     }
 
-    fn handle(&mut self, input: &Input, over: &dyn Fn(&Rectangle) -> bool) {
-        let down = input.mouse_down(MouseButton::Left);
-        let pressed = down && !self.was_down;
-        self.was_down = down;
-
-        let hovered = over(&self.rect);
-        if pressed && hovered && !input.is_click_consumed() {
-            self.dragging = true;
-        }
-        let clicked = hovered && input.take_click();
-        if self.dragging || clicked {
-            self.value.set_unit(self.fraction_at(input.mouse_pos));
-        }
-        if !down {
-            self.dragging = false;
+    fn handle(&mut self, pointer: Pointer) {
+        if self.drag.update(&self.rect, pointer) {
+            self.value.set_unit(self.fraction_at(pointer.pos()));
         }
     }
 }
@@ -84,8 +70,8 @@ fn looks(style: &Style) -> (Look, Look) {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Slider<Msg> {
-    fn update(&mut self, app: &App, _msgq: &mut MsgQueue<Msg>) {
-        self.handle(&app.input, &|r| app.mouse_over(r));
+    fn update(&mut self, cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
+        self.handle(cx.pointer());
     }
 
     fn render(&self, app: &App) {
@@ -114,8 +100,11 @@ impl<Msg: Clone + 'static> Widget<Msg> for Slider<Msg> {
 mod tests {
     use super::*;
     use crate::{
-        input::test_events::{motion, mouse_down, mouse_up, run_tick},
-        ui::test_util::{click_at, over},
+        input::{
+            test_events::{motion, mouse_down, mouse_up, run_tick},
+            Input,
+        },
+        ui::test_util::{click_at, pointer},
     };
     use nalgebra_glm::vec2;
     use sdl2::mouse::MouseButton::Left;
@@ -129,7 +118,7 @@ mod tests {
 
     fn step(s: &mut Slider<u32>, input: &mut Input, events: &[sdl2::event::Event]) {
         run_tick(input, events);
-        s.handle(input, &over(input));
+        s.handle(pointer(input));
     }
 
     #[test]
@@ -173,7 +162,7 @@ mod tests {
             &mut input,
             &[motion(150, 10, 0, 0), mouse_down(Left, 150, 10)],
         );
-        assert!(s.dragging);
+        assert!(s.drag.is_dragging());
         assert_eq!(value.get(), 0.25);
 
         step(&mut s, &mut input, &[motion(250, 80, 0, 0)]);
@@ -187,7 +176,7 @@ mod tests {
             &mut input,
             &[motion(120, 80, 0, 0), mouse_up(Left, 120, 80)],
         );
-        assert!(!s.dragging);
+        assert!(!s.drag.is_dragging());
         assert_eq!(value.get(), 0.1);
 
         step(&mut s, &mut input, &[motion(250, 10, 0, 0)]);
@@ -204,7 +193,7 @@ mod tests {
             &[motion(10, 10, 0, 0), mouse_down(Left, 10, 10)],
         );
         step(&mut s, &mut input, &[motion(150, 10, 0, 0)]);
-        assert!(!s.dragging);
+        assert!(!s.drag.is_dragging());
         assert_eq!(value.get(), 0.5);
     }
 
@@ -212,10 +201,10 @@ mod tests {
     fn a_quick_click_jumps_to_where_it_landed_and_takes_the_click() {
         let (mut s, value) = slider();
         let input = click_at(250.0, 10.0);
-        s.handle(&input, &over(&input));
+        s.handle(pointer(&input));
         assert_eq!(value.get(), 0.75);
         assert!(input.is_click_consumed());
-        assert!(!s.dragging);
+        assert!(!s.drag.is_dragging());
     }
 
     #[test]
@@ -223,7 +212,7 @@ mod tests {
         let (mut s, value) = slider();
         let input = click_at(250.0, 10.0);
         input.consume_click();
-        s.handle(&input, &over(&input));
+        s.handle(pointer(&input));
         assert_eq!(value.get(), 0.5);
     }
 }

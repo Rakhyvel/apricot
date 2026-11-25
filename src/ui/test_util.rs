@@ -1,4 +1,7 @@
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use nalgebra_glm::{vec2, Vec2};
 use sdl2::mouse::MouseButton::Left;
@@ -7,10 +10,13 @@ use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     input::{
-        test_events::{motion, mouse_down, mouse_up, run_tick},
+        test_events::{motion, mouse_down, mouse_up, run_tick, wheel},
         Input,
     },
-    ui::widget::{MsgQueue, Widget},
+    ui::{
+        pointer::Pointer,
+        widget::{MsgQueue, UpdateCx, Widget},
+    },
 };
 
 pub(crate) struct Stub {
@@ -40,7 +46,7 @@ impl Stub {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Stub {
-    fn update(&mut self, _app: &App, _msgq: &mut MsgQueue<Msg>) {}
+    fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     fn render(&self, _app: &App) {}
 
@@ -51,6 +57,61 @@ impl<Msg: Clone + 'static> Widget<Msg> for Stub {
     fn layout(&mut self, pos: Vec2) {
         self.pos.set(pos);
     }
+}
+
+pub(crate) type Log = Rc<RefCell<Vec<String>>>;
+
+pub(crate) struct Probe {
+    name: &'static str,
+    area: Rectangle,
+    log: Log,
+}
+
+impl Probe {
+    pub(crate) fn new(name: &'static str, area: Rectangle, log: &Log) -> Self {
+        Self {
+            name,
+            area,
+            log: log.clone(),
+        }
+    }
+
+    fn note(&self, what: &str) {
+        self.log.borrow_mut().push(format!("{what} {}", self.name));
+    }
+}
+
+impl<Msg: Clone + 'static> Widget<Msg> for Probe {
+    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
+        self.note("overlay");
+    }
+
+    fn update(&mut self, cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
+        self.note("update");
+        let pointer = cx.pointer();
+        if pointer.over(&self.area) {
+            self.note("hover");
+            if pointer.input().take_click() {
+                self.note("click");
+            }
+        }
+    }
+
+    fn render(&self, _app: &App) {}
+
+    fn size(&self) -> Vec2 {
+        self.area.size
+    }
+
+    fn layout(&mut self, _pos: Vec2) {}
+}
+
+pub(crate) fn log() -> Log {
+    Rc::new(RefCell::new(Vec::new()))
+}
+
+pub(crate) fn taken(log: &Log) -> Vec<String> {
+    std::mem::take(&mut *log.borrow_mut())
 }
 
 pub(crate) fn hover_at(x: f32, y: f32) -> Input {
@@ -73,8 +134,36 @@ pub(crate) fn click_at(x: f32, y: f32) -> Input {
     input
 }
 
-pub(crate) fn over(input: &Input) -> impl Fn(&Rectangle) -> bool + '_ {
-    move |r| r.contains_point(&input.mouse_pos)
+pub(crate) fn click_and_wheel_at(x: f32, y: f32, notches: i32) -> Input {
+    let (x, y) = (x as i32, y as i32);
+    let mut input = Input::default();
+    run_tick(
+        &mut input,
+        &[
+            motion(x, y, 0, 0),
+            mouse_down(Left, x, y),
+            mouse_up(Left, x, y),
+            wheel(notches),
+        ],
+    );
+    input
+}
+
+pub(crate) fn wheel_at(x: f32, y: f32, notches: i32) -> Input {
+    let mut input = Input::default();
+    run_tick(
+        &mut input,
+        &[motion(x as i32, y as i32, 0, 0), wheel(notches)],
+    );
+    input
+}
+
+pub(crate) fn pointer(input: &Input) -> Pointer<'_> {
+    Pointer::new(input, None)
+}
+
+pub(crate) fn cx(input: &Input) -> UpdateCx<'_> {
+    UpdateCx::headless(input, vec2(800.0, 600.0))
 }
 
 pub(crate) fn msgs<Msg>(q: MsgQueue<Msg>) -> Vec<Msg> {

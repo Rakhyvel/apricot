@@ -5,12 +5,12 @@ use nalgebra_glm::{vec2, Vec2, Vec4};
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    input::Input,
     render::{assets::FontId, text::Font, RenderContext},
     ui::{
         bind::Bound,
+        pointer::Press,
         style::{Border, Look, Style, STYLE},
-        widget::{with_font, MsgQueue, Widget},
+        widget::{with_font, MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -23,13 +23,11 @@ pub struct Toggle<Msg> {
     text_size: Vec2,
     label: String,
     state: Rc<Cell<bool>>, // what the switch shows
-    active: Bound<bool>,   // whether it accepts clicks
-    on_toggle: Option<Msg>,
+    press: Press<Msg>,
     font_id: FontId,
     on: Look,
     off: Look,
     inactive_text: Vec4,
-    hovered: bool,
 }
 
 impl<Msg> Toggle<Msg> {
@@ -49,10 +47,8 @@ impl<Msg> Toggle<Msg> {
             rect: Rectangle::default(),
             text_size,
             label,
-            hovered: false,
             state,
-            active: Bound::Fixed(true),
-            on_toggle: None,
+            press: Press::new(),
             font_id,
             on,
             off,
@@ -68,12 +64,12 @@ impl<Msg> Toggle<Msg> {
     }
 
     pub fn on_toggle(mut self, msg: Msg) -> Self {
-        self.on_toggle = Some(msg);
+        self.press.msg = Some(msg);
         self
     }
 
     pub fn active(mut self, active: impl Into<Bound<bool>>) -> Self {
-        self.active = active.into();
+        self.press.active = active.into();
         self
     }
 
@@ -92,7 +88,7 @@ impl<Msg> Toggle<Msg> {
     }
 
     fn text_color(&self) -> Vec4 {
-        if self.active.get() {
+        if self.press.active.get() {
             self.look().text
         } else {
             self.inactive_text
@@ -133,25 +129,9 @@ fn looks(style: &Style) -> (Look, Look, Vec4) {
     (on, off, style.text_disabled)
 }
 
-impl<Msg: Clone> Toggle<Msg> {
-    fn handle(
-        &mut self,
-        input: &Input,
-        over: &dyn Fn(&Rectangle) -> bool,
-        msgq: &mut MsgQueue<Msg>,
-    ) {
-        self.hovered = over(&self.rect);
-        if self.hovered && input.take_click() && self.active.get() {
-            if let Some(msg) = &self.on_toggle {
-                msgq.push(msg.clone());
-            }
-        }
-    }
-}
-
 impl<Msg: Clone + 'static> Widget<Msg> for Toggle<Msg> {
-    fn update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
-        self.handle(&app.input, &|r| app.mouse_over(r), msgq);
+    fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
+        self.press.handle(&self.rect, cx.pointer(), msgq);
     }
 
     fn render(&self, app: &App) {
@@ -183,7 +163,7 @@ mod tests {
     use crate::{
         registry::Handle,
         render::text::test_font,
-        ui::test_util::{click_at, msgs, over},
+        ui::test_util::{click_at, msgs, pointer},
     };
 
     fn measured(label: &str, state: Rc<Cell<bool>>) -> Toggle<u32> {
@@ -205,7 +185,7 @@ mod tests {
     fn click(t: &mut Toggle<u32>, x: f32, y: f32) -> (Vec<u32>, bool) {
         let input = click_at(x, y);
         let mut q = MsgQueue::new();
-        t.handle(&input, &over(&input), &mut q);
+        t.press.handle(&t.rect, pointer(&input), &mut q);
         (msgs(q), input.is_click_consumed())
     }
 

@@ -7,7 +7,7 @@ use crate::{
     ui::{
         bind::{Bound, BoundText},
         style::STYLE,
-        widget::{with_font, MsgQueue, Widget},
+        widget::{with_font, MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -50,8 +50,10 @@ impl Label {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Label {
-    fn update(&mut self, app: &App, _msgq: &mut MsgQueue<Msg>) {
-        self.sync_and_refit(&app.renderer.get_font_from_id(self.font_id));
+    fn update(&mut self, cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
+        if let Some(renderer) = cx.renderer() {
+            self.sync_and_refit(&renderer.get_font_from_id(self.font_id));
+        }
     }
 
     fn render(&self, app: &App) {

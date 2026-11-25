@@ -4,7 +4,7 @@ use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     render::assets::MeshId,
-    ui::widget::{MsgQueue, Widget},
+    ui::widget::{MsgQueue, UpdateCx, Widget},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,7 +59,7 @@ impl Shape {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Shape {
-    fn update(&mut self, _app: &App, _msgq: &mut MsgQueue<Msg>) {}
+    fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     fn render(&self, app: &App) {
         let r = &app.renderer;

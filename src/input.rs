@@ -35,6 +35,7 @@ pub struct Input {
     right: ButtonState,
     click_consumed: Cell<bool>,
     wheel_consumed: Cell<bool>,
+    pointer_captured: Cell<bool>,
     joysticks: Vec<Joystick>,
 }
 
@@ -51,6 +52,7 @@ impl Default for Input {
             right: ButtonState::default(),
             click_consumed: Cell::new(false),
             wheel_consumed: Cell::new(false),
+            pointer_captured: Cell::new(false),
             joysticks: Vec::new(),
         }
     }
@@ -116,6 +118,14 @@ impl Input {
         self.wheel_consumed.get()
     }
 
+    pub fn capture_pointer(&self) {
+        self.pointer_captured.set(true);
+    }
+
+    pub fn is_pointer_captured(&self) -> bool {
+        self.pointer_captured.get()
+    }
+
     /// Clear everything that only lasts one tick
     pub(crate) fn begin_tick(&mut self) {
         self.keys_pressed = [false; NUM_KEYS];
@@ -126,6 +136,7 @@ impl Input {
         self.right.begin_tick();
         self.click_consumed.set(false);
         self.wheel_consumed.set(false);
+        self.pointer_captured.set(false);
         for js in &mut self.joysticks {
             js.buttons_pressed.fill(false);
         }
@@ -586,6 +597,17 @@ mod tests {
         run_tick(&mut input, &[wheel(-1)]);
         assert_eq!(input.mouse_wheel, -1.0);
         assert!(!input.is_wheel_consumed());
+    }
+
+    #[test]
+    fn capturing_the_pointer_lasts_one_tick() {
+        let mut input = Input::default();
+        run_tick(&mut input, &[]);
+        assert!(!input.is_pointer_captured());
+        input.capture_pointer();
+        assert!(input.is_pointer_captured());
+        run_tick(&mut input, &[]);
+        assert!(!input.is_pointer_captured());
     }
 
     #[test]

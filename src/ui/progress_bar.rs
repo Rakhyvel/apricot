@@ -6,7 +6,7 @@ use crate::{
     ui::{
         bind::Bound,
         style::{Border, Look, Style, STYLE},
-        widget::{MsgQueue, Widget},
+        widget::{MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -74,7 +74,7 @@ fn looks(style: &Style) -> (Look, Look) {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for ProgressBar {
-    fn update(&mut self, _app: &App, _msgq: &mut MsgQueue<Msg>) {}
+    fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     fn render(&self, app: &App) {
         let r = &app.renderer;

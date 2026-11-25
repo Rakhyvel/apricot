@@ -4,7 +4,8 @@ use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     input::MouseButton,
-    ui::widget::{window_size, MsgQueue, Widget},
+    ui::pointer::Pointer,
+    ui::widget::{window_size, MsgQueue, UpdateCx, Widget},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,20 +86,23 @@ impl<Msg: Clone + 'static> Anchor<Msg> {
         self.child.layout(self.rect.pos);
         self.rect.size = self.child.size();
     }
+
+    fn swallow_click(&self, pointer: Pointer) {
+        if pointer.input().mouse_clicked(MouseButton::Left) && pointer.over(&self.rect) {
+            pointer.input().consume_click();
+        }
+    }
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Anchor<Msg> {
-    fn overlay_update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
-        self.place(window_size(app));
-        self.child.overlay_update(app, msgq);
+    fn overlay_update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
+        self.place(cx.window);
+        self.child.overlay_update(cx, msgq);
     }
 
-    fn update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
-        self.child.update(app, msgq);
-
-        if app.input.mouse_clicked(MouseButton::Left) && app.mouse_over(&self.rect) {
-            app.input.consume_click();
-        }
+    fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
+        self.child.update(cx, msgq);
+        self.swallow_click(cx.pointer());
     }
 
     fn render(&self, app: &App) {
@@ -118,7 +122,35 @@ impl<Msg: Clone + 'static> Widget<Msg> for Anchor<Msg> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::test_util::Stub;
+    use crate::ui::{
+        test_util::{click_at, cx, Stub},
+        widget::dispatch,
+    };
+
+    fn clicked_anchor_at(x: f32, y: f32) -> bool {
+        let (stub, _) = Stub::new(SIZE.x, SIZE.y);
+        let mut anchor = Anchor::<u32>::new(stub, AnchorPoint::TopLeft).margin(MARGIN);
+        let input = click_at(x, y);
+        dispatch(&cx(&input), &mut anchor);
+        input.is_click_consumed()
+    }
+
+    #[test]
+    fn it_swallows_clicks_on_its_own_area_and_lets_the_rest_through() {
+        assert!(clicked_anchor_at(20.0, 30.0));
+        assert!(clicked_anchor_at(109.0, 69.0));
+        assert!(!clicked_anchor_at(5.0, 5.0));
+        assert!(!clicked_anchor_at(300.0, 300.0));
+    }
+
+    #[test]
+    fn it_places_itself_in_the_window_it_is_dispatched_in() {
+        let (stub, pos) = Stub::new(SIZE.x, SIZE.y);
+        let mut anchor = Anchor::<u32>::new(stub, AnchorPoint::BottomRight).margin(MARGIN);
+        let input = click_at(0.0, 0.0);
+        dispatch(&cx(&input), &mut anchor);
+        assert_eq!(pos.get(), WINDOW - SIZE - MARGIN);
+    }
 
     const WINDOW: Vec2 = Vec2::new(800.0, 600.0);
     const SIZE: Vec2 = Vec2::new(100.0, 50.0);

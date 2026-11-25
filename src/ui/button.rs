@@ -3,13 +3,13 @@ use nalgebra_glm::{vec2, Vec2, Vec4};
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    input::Input,
     render::{assets::FontId, RenderContext},
     ui::{
         bind::Bound,
         icon::{draw_icon, Icon},
+        pointer::Press,
         style::{Border, Look, Style, CLEAR, STYLE},
-        widget::{measure_text, with_font, MsgQueue, Widget},
+        widget::{measure_text, with_font, MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -21,12 +21,7 @@ pub struct Button<Msg> {
     content: ButtonContent,
     font: Option<FontId>,
     look: ButtonLook,
-    /// The message to send when the button is clicked (no message if None)
-    on_click: Option<Msg>,
-    /// Whether or not the button is active or nah
-    active: Bound<bool>,
-    /// Whether the button is hovered or not
-    hovered: bool,
+    press: Press<Msg>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -140,9 +135,7 @@ impl<Msg> Button<Msg> {
             content,
             font: None,
             look: ButtonLook::normal(&STYLE),
-            on_click: None,
-            active: Bound::Fixed(true),
-            hovered: false,
+            press: Press::new(),
         }
     }
 
@@ -157,19 +150,19 @@ impl<Msg> Button<Msg> {
     }
 
     pub fn on_click(mut self, msg: Msg) -> Self {
-        self.on_click = Some(msg);
+        self.press.msg = Some(msg);
         self
     }
 
     pub fn active(mut self, active: impl Into<Bound<bool>>) -> Self {
-        self.active = active.into();
+        self.press.active = active.into();
         self
     }
 
     fn current_look(&self) -> Look {
-        if !self.active.get() {
+        if !self.press.active.get() {
             self.look.inactive
-        } else if self.hovered {
+        } else if self.press.hovered {
             self.look.hovered
         } else {
             self.look.normal
@@ -177,26 +170,9 @@ impl<Msg> Button<Msg> {
     }
 }
 
-impl<Msg: Clone> Button<Msg> {
-    fn handle(
-        &mut self,
-        input: &Input,
-        over: &dyn Fn(&Rectangle) -> bool,
-        msgq: &mut MsgQueue<Msg>,
-    ) {
-        self.hovered = over(&self.rect);
-
-        if self.hovered && input.take_click() && self.active.get() {
-            if let Some(msg) = &self.on_click {
-                msgq.push(msg.clone());
-            }
-        }
-    }
-}
-
 impl<Msg: Clone + 'static> Widget<Msg> for Button<Msg> {
-    fn update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
-        self.handle(&app.input, &|r| app.mouse_over(r), msgq);
+    fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
+        self.press.handle(&self.rect, cx.pointer(), msgq);
     }
 
     fn render(&self, app: &App) {
@@ -220,7 +196,10 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use super::*;
-    use crate::ui::test_util::{click_at, hover_at, msgs, over};
+    use crate::{
+        input::Input,
+        ui::test_util::{click_at, hover_at, msgs, pointer},
+    };
 
     fn button() -> Button<u32> {
         let mut b = Button::text(vec2(100.0, 30.0), "Go").on_click(7);
@@ -230,7 +209,7 @@ mod tests {
 
     fn press(b: &mut Button<u32>, input: &Input) -> Vec<u32> {
         let mut q = MsgQueue::new();
-        b.handle(input, &over(input), &mut q);
+        b.press.handle(&b.rect, pointer(input), &mut q);
         msgs(q)
     }
 
@@ -248,7 +227,7 @@ mod tests {
         let input = click_at(150.0, 20.0);
         assert!(press(&mut b, &input).is_empty());
         assert!(!input.is_click_consumed());
-        assert!(!b.hovered);
+        assert!(!b.press.hovered);
     }
 
     #[test]
@@ -318,7 +297,7 @@ mod tests {
         );
 
         press(&mut b, &hover_at(50.0, 20.0));
-        assert!(b.hovered);
+        assert!(b.press.hovered);
         assert_eq!(b.current_look().fill, STYLE.surface_hover);
 
         let b = b.active(false);

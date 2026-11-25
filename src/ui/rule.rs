@@ -5,7 +5,7 @@ use crate::{
     geometry::rectangle::Rectangle,
     ui::{
         style::STYLE,
-        widget::{MsgQueue, Widget},
+        widget::{MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -56,7 +56,7 @@ impl Rule {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Rule {
-    fn update(&mut self, _app: &App, _msgq: &mut MsgQueue<Msg>) {}
+    fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     fn render(&self, app: &App) {
         app.renderer.fill_rect(self.rect, self.color);

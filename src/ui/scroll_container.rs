@@ -3,7 +3,10 @@ use nalgebra_glm::Vec2;
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    ui::widget::{MsgQueue, Widget},
+    ui::{
+        pointer::Pointer,
+        widget::{MsgQueue, UpdateCx, Widget},
+    },
 };
 
 const SCROLL_SENSITIVITY: f32 = 50.0;
@@ -38,27 +41,28 @@ impl<Msg: Clone + 'static> ScrollContainer<Msg> {
         self.offset.y -= SCROLL_SENSITIVITY * notches;
         self.layout(self.rect.pos);
     }
-}
 
-impl<Msg: Clone + 'static> Widget<Msg> for ScrollContainer<Msg> {
-    fn overlay_update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
-        app.renderer.push_clip(self.rect);
-        self.child.overlay_update(app, msgq);
-        app.renderer.pop_clip();
-    }
-
-    fn update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
-        // TODO: Add scroll bar
-        // Update child first, so that if it's another scroll container it gets the scroll first
-        app.renderer.push_clip(self.rect);
-        self.child.update(app, msgq);
-        app.renderer.pop_clip();
-
-        let input = &app.input;
-        if input.mouse_wheel != 0.0 && !input.is_wheel_consumed() && app.mouse_over(&self.rect) {
+    fn handle_wheel(&mut self, pointer: Pointer) {
+        let input = pointer.input();
+        if input.mouse_wheel != 0.0 && !input.is_wheel_consumed() && pointer.over(&self.rect) {
             input.consume_wheel();
             self.scroll_by(input.mouse_wheel);
         }
+    }
+}
+
+impl<Msg: Clone + 'static> Widget<Msg> for ScrollContainer<Msg> {
+    fn overlay_update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
+        let child = &mut self.child;
+        cx.with_clip(self.rect, || child.overlay_update(cx, msgq));
+    }
+
+    fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
+        // TODO: Add scroll bar
+        // Update child first, so that if it's another scroll container it gets the scroll first
+        let child = &mut self.child;
+        cx.with_clip(self.rect, || child.update(cx, msgq));
+        self.handle_wheel(cx.pointer());
     }
 
     fn render(&self, app: &App) {
@@ -84,8 +88,64 @@ impl<Msg: Clone + 'static> Widget<Msg> for ScrollContainer<Msg> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::test_util::Stub;
+    use crate::ui::{
+        test_util::{click_at, cx, log, taken, wheel_at, Probe, Stub},
+        widget::dispatch,
+    };
     use nalgebra_glm::vec2;
+
+    fn wheeled(s: &mut ScrollContainer<u32>, x: f32, y: f32, consumed: bool) -> bool {
+        let input = wheel_at(x, y, -1);
+        if consumed {
+            input.consume_wheel();
+        }
+        dispatch(&cx(&input), s);
+        input.is_wheel_consumed()
+    }
+
+    #[test]
+    fn the_wheel_only_scrolls_it_over_the_view() {
+        let (mut s, _) = scroller(300.0);
+        assert!(!wheeled(&mut s, 500.0, 500.0, false));
+        assert_eq!(s.offset.y, 0.0);
+        assert!(wheeled(&mut s, 50.0, 50.0, false));
+        assert_eq!(s.offset.y, SCROLL_SENSITIVITY);
+    }
+
+    #[test]
+    fn a_wheel_something_else_took_leaves_it_alone() {
+        let (mut s, _) = scroller(300.0);
+        wheeled(&mut s, 50.0, 50.0, true);
+        assert_eq!(s.offset.y, 0.0);
+    }
+
+    #[test]
+    fn an_inner_scroller_gets_the_wheel_before_the_outer_one() {
+        let (inner, _) = scroller(300.0);
+        let mut outer = ScrollContainer::<u32>::new(vec2(100.0, 100.0), inner);
+        outer.layout(vec2(10.0, 20.0));
+        assert!(wheeled(&mut outer, 50.0, 50.0, false));
+        assert_eq!(outer.offset.y, 0.0);
+    }
+
+    #[test]
+    fn children_only_see_the_pointer_inside_the_view() {
+        let log = log();
+        let probes: crate::ui::Container<u32> = crate::container![
+            Probe::new("in", Rectangle::new(10.0, 20.0, 50.0, 50.0), &log),
+            Probe::new("out", Rectangle::new(10.0, 200.0, 50.0, 50.0), &log),
+        ];
+        let mut s = ScrollContainer::new(vec2(100.0, 100.0), probes);
+        s.layout(vec2(10.0, 20.0));
+        for (x, y) in [(20.0, 30.0), (20.0, 210.0)] {
+            dispatch(&cx(&click_at(x, y)), &mut s);
+        }
+        let hovers: Vec<String> = taken(&log)
+            .into_iter()
+            .filter(|line| line.starts_with("hover"))
+            .collect();
+        assert_eq!(hovers, ["hover in"]);
+    }
 
     fn scroller(content_height: f32) -> (ScrollContainer<u32>, std::rc::Rc<std::cell::Cell<Vec2>>) {
         let (stub, pos) = Stub::new(50.0, content_height);

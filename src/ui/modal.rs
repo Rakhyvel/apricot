@@ -5,7 +5,7 @@ use crate::{
     geometry::rectangle::Rectangle,
     ui::{
         anchor::AnchorPoint,
-        widget::{window_size, MsgQueue, Widget},
+        widget::{window_size, MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -60,18 +60,19 @@ impl<Msg: Clone + 'static> Modal<Msg> {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Modal<Msg> {
-    fn overlay_update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
+    fn overlay_update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
         if !self.shown {
             return;
         }
-        self.place(window_size(app));
-        self.child.overlay_update(app, msgq);
-        self.child.update(app, msgq);
-        app.input.consume_click();
-        app.input.consume_wheel();
+        self.place(cx.window);
+        self.child.overlay_update(cx, msgq);
+        self.child.update(cx, msgq);
+        cx.input.consume_click();
+        cx.input.consume_wheel();
+        cx.input.capture_pointer();
     }
 
-    fn update(&mut self, _app: &App, _msgq: &mut MsgQueue<Msg>) {}
+    fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     fn render(&self, app: &App) {
         if !self.shown {
@@ -100,8 +101,62 @@ impl<Msg: Clone + 'static> Widget<Msg> for Modal<Msg> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::test_util::Stub;
+    use crate::ui::{
+        test_util::{click_and_wheel_at, cx, log, taken, Probe, Stub},
+        widget::dispatch,
+    };
     use nalgebra_glm::vec2;
+
+    const EVERYWHERE: Rectangle = Rectangle {
+        pos: Vec2::new(0.0, 0.0),
+        size: Vec2::new(800.0, 600.0),
+    };
+
+    #[test]
+    fn a_shown_modal_hides_the_pointer_from_everything_dispatched_after_it() {
+        let log = log();
+        let mut modal = Modal::<u32>::new(Probe::new("inside", EVERYWHERE, &log)).shown(true);
+        let mut behind = Probe::new("behind", EVERYWHERE, &log);
+        let input = click_and_wheel_at(10.0, 10.0, 1);
+        let cx = cx(&input);
+        dispatch(&cx, &mut modal);
+        dispatch::<u32>(&cx, &mut behind);
+        assert_eq!(
+            taken(&log),
+            [
+                "overlay inside",
+                "update inside",
+                "hover inside",
+                "click inside",
+                "overlay behind",
+                "update behind",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shown_modal_takes_the_click_and_the_wheel_even_off_its_child() {
+        let (stub, _) = Stub::new(200.0, 100.0);
+        let mut modal = Modal::<u32>::new(stub).shown(true);
+        let input = click_and_wheel_at(5.0, 5.0, 1);
+        dispatch(&cx(&input), &mut modal);
+        assert!(input.is_click_consumed());
+        assert!(input.is_wheel_consumed());
+        assert!(input.is_pointer_captured());
+        assert_eq!(modal.rect.pos, vec2(300.0, 250.0));
+    }
+
+    #[test]
+    fn a_hidden_modal_leaves_everything_alone() {
+        let log = log();
+        let mut modal = Modal::<u32>::new(Probe::new("inside", EVERYWHERE, &log));
+        let input = click_and_wheel_at(5.0, 5.0, 1);
+        dispatch(&cx(&input), &mut modal);
+        assert!(taken(&log).is_empty());
+        assert!(!input.is_click_consumed());
+        assert!(!input.is_wheel_consumed());
+        assert!(!input.is_pointer_captured());
+    }
 
     #[test]
     fn it_starts_hidden_and_can_be_shown_and_hidden() {

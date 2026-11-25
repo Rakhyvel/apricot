@@ -1,19 +1,22 @@
-use std::collections::VecDeque;
+use std::{cell::RefCell, collections::VecDeque};
 
 use nalgebra_glm::{vec2, Vec2};
 
 use crate::{
     app::App,
+    geometry::rectangle::Rectangle,
+    input::Input,
     render::{assets::FontId, RenderContext},
+    ui::pointer::Pointer,
 };
 
 pub trait Widget<Msg: Clone + 'static> {
     /// Runs before update(). Overlay widgets (e.g. open dropdowns) use this to claim clicks
     /// before siblings process them. Default is a no-op.
-    fn overlay_update(&mut self, _app: &App, _msgq: &mut MsgQueue<Msg>) {}
+    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     /// Updates the Widget's internal state, and collects any messages into the queue
-    fn update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>);
+    fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>);
 
     /// Renders the widget to the screen
     fn render(&self, app: &App);
@@ -26,12 +29,12 @@ pub trait Widget<Msg: Clone + 'static> {
 }
 
 impl<Msg: Clone + 'static, W: Widget<Msg> + ?Sized> Widget<Msg> for Box<W> {
-    fn overlay_update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
-        self.as_mut().overlay_update(app, msgq);
+    fn overlay_update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
+        self.as_mut().overlay_update(cx, msgq);
     }
 
-    fn update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
-        self.as_mut().update(app, msgq);
+    fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
+        self.as_mut().update(cx, msgq);
     }
 
     fn render(&self, app: &App) {
@@ -47,10 +50,61 @@ impl<Msg: Clone + 'static, W: Widget<Msg> + ?Sized> Widget<Msg> for Box<W> {
     }
 }
 
+pub struct UpdateCx<'a> {
+    pub input: &'a Input,
+    pub window: Vec2,
+    renderer: Option<&'a RenderContext>,
+    clips: RefCell<Vec<Rectangle>>,
+}
+
+impl<'a> UpdateCx<'a> {
+    pub fn new(app: &'a App) -> Self {
+        let mut cx = Self::headless(&app.input, window_size(app));
+        cx.renderer = Some(&app.renderer);
+        cx
+    }
+
+    pub(crate) fn headless(input: &'a Input, window: Vec2) -> Self {
+        Self {
+            input,
+            window,
+            renderer: None,
+            clips: RefCell::new(Vec::new()),
+        }
+    }
+
+    pub fn renderer(&self) -> Option<&'a RenderContext> {
+        self.renderer
+    }
+
+    pub fn pointer(&self) -> Pointer<'a> {
+        Pointer::new(self.input, self.clip())
+    }
+
+    pub fn clip(&self) -> Option<Rectangle> {
+        self.clips.borrow().last().copied()
+    }
+
+    pub fn with_clip<R>(&self, rect: Rectangle, f: impl FnOnce() -> R) -> R {
+        let clip = self.clip().map_or(rect, |outer| outer.intersect(&rect));
+        self.clips.borrow_mut().push(clip);
+        let result = f();
+        self.clips.borrow_mut().pop();
+        result
+    }
+}
+
 pub fn recv_msgs<Msg: Clone + 'static>(app: &App, widget: &mut impl Widget<Msg>) -> MsgQueue<Msg> {
+    dispatch(&UpdateCx::new(app), widget)
+}
+
+pub(crate) fn dispatch<Msg: Clone + 'static>(
+    cx: &UpdateCx,
+    widget: &mut impl Widget<Msg>,
+) -> MsgQueue<Msg> {
     let mut msgq = MsgQueue::new();
-    widget.overlay_update(app, &mut msgq);
-    widget.update(app, &mut msgq);
+    widget.overlay_update(cx, &mut msgq);
+    widget.update(cx, &mut msgq);
     msgq
 }
 

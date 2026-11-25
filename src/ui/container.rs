@@ -5,7 +5,7 @@ use crate::{
     geometry::rectangle::Rectangle,
     ui::{
         style::Border,
-        widget::{MsgQueue, Widget},
+        widget::{MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -182,15 +182,15 @@ macro_rules! container {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Container<Msg> {
-    fn overlay_update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
+    fn overlay_update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
         for child in self.children.iter_mut().rev() {
-            child.overlay_update(app, msgq);
+            child.overlay_update(cx, msgq);
         }
     }
 
-    fn update(&mut self, app: &App, msgq: &mut MsgQueue<Msg>) {
+    fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
         for child in self.children.iter_mut().rev() {
-            child.update(app, msgq);
+            child.update(cx, msgq);
         }
     }
 
@@ -331,7 +331,40 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use super::*;
-    use crate::ui::{rule::Rule, test_util::Stub};
+    use crate::ui::{
+        rule::Rule,
+        test_util::{click_at, cx, log, taken, Probe, Stub},
+        widget::dispatch,
+    };
+
+    #[test]
+    fn overlays_run_first_and_the_last_child_gets_the_click_first() {
+        let log = log();
+        let everywhere = Rectangle::new(0.0, 0.0, 800.0, 600.0);
+        let inner: Container<u32> = crate::container![Probe::new("b", everywhere, &log)];
+        let mut c: Container<u32> = crate::container![
+            Probe::new("a", everywhere, &log),
+            inner,
+            Probe::new("c", everywhere, &log)
+        ];
+        let input = click_at(10.0, 10.0);
+        dispatch(&cx(&input), &mut c);
+        assert_eq!(
+            taken(&log),
+            [
+                "overlay c",
+                "overlay b",
+                "overlay a",
+                "update c",
+                "hover c",
+                "click c",
+                "update b",
+                "hover b",
+                "update a",
+                "hover a",
+            ]
+        );
+    }
 
     type Positions = Vec<Rc<Cell<Vec2>>>;
 

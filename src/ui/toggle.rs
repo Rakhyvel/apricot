@@ -10,7 +10,7 @@ use crate::{
         bind::Bound,
         pointer::Press,
         style::{Border, Look, Style, STYLE},
-        widget::{with_font, MsgQueue, UpdateCx, Widget},
+        widget::{MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -142,9 +142,7 @@ impl<Msg: Clone + 'static> Widget<Msg> for Toggle<Msg> {
 
         let text_pos =
             self.rect.pos + vec2(0.0, ((self.rect.size.y - self.text_size.y) * 0.5).floor());
-        with_font(r, Some(self.font_id), || {
-            r.draw_text(text_pos, &self.label, text_color)
-        });
+        r.draw_text_in(self.font_id, text_pos, &self.label, text_color);
 
         self.look().draw_box(r, self.track_rect());
         r.fill_rect(self.knob_rect(), text_color);

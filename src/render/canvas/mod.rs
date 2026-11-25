@@ -256,13 +256,24 @@ impl RenderContext {
     }
 
     pub fn draw_text(&self, pos: Vec2, text: &str, color: Vec4) {
-        let font = self.get_current_font();
-        drop(
-            self.assets
-                .textures
-                .require(font.cache_texture, "draw_text"),
-        );
-        self.queue_2d.draw_text(&font, pos, text, color);
+        self.queue_text(&self.get_current_font(), pos, text, color, "draw_text");
+    }
+
+    pub fn measure_text_in(&self, font: FontId, text: &str) -> Vec2 {
+        self.assets
+            .fonts
+            .require(font, "measure_text_in")
+            .measure(text)
+    }
+
+    pub fn draw_text_in(&self, font: FontId, pos: Vec2, text: &str, color: Vec4) {
+        let font = self.assets.fonts.require(font, "draw_text_in");
+        self.queue_text(&font, pos, text, color, "draw_text_in");
+    }
+
+    fn queue_text(&self, font: &Font, pos: Vec2, text: &str, color: Vec4, op: &str) {
+        drop(self.assets.textures.require(font.cache_texture, op));
+        self.queue_2d.draw_text(font, pos, text, color);
     }
 
     /// Set the current draw layer. Draw calls on higher layers render on top of lower layers,

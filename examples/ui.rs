@@ -136,10 +136,10 @@ impl Demo {
         .gap(10.0);
 
         let clicker = row(container![
-            Button::fit("Click me", font, app, pad)
+            Button::fit("Click me", font, &app.renderer, pad)
                 .look(ButtonLook::accented(&STYLE))
                 .on_click(Msg::Clicked),
-            Button::fit("Reset", font, app, pad).on_click(Msg::Reset),
+            Button::fit("Reset", font, &app.renderer, pad).on_click(Msg::Reset),
             bound(&self.clicks_text),
         ]);
 
@@ -195,8 +195,8 @@ impl Demo {
             .border(STYLE.border_subtle, 1.0);
 
         let footer = row(container![
-            Button::fit("About", font, app, pad).on_click(Msg::ShowAbout),
-            Button::fit("Quit", font, app, pad)
+            Button::fit("About", font, &app.renderer, pad).on_click(Msg::ShowAbout),
+            Button::fit("Quit", font, &app.renderer, pad)
                 .look(ButtonLook::link(&STYLE))
                 .on_click(Msg::Quit),
         ]);
@@ -244,7 +244,7 @@ impl Demo {
         let content = container![
             Label::new("About", title_font, &app.renderer),
             Label::new(body, font, &app.renderer).color(STYLE.text_secondary),
-            Button::fit("Close", font, app, vec2(16.0, 6.0))
+            Button::fit("Close", font, &app.renderer, vec2(16.0, 6.0))
                 .look(ButtonLook::accented(&STYLE))
                 .on_click(Msg::CloseAbout),
         ]

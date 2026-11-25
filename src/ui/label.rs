@@ -7,7 +7,7 @@ use crate::{
     ui::{
         bind::{Bound, BoundText},
         style::STYLE,
-        widget::{with_font, MsgQueue, UpdateCx, Widget},
+        widget::{MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -41,28 +41,24 @@ impl Label {
         self.color = color.into();
         self
     }
-
-    fn sync_and_refit(&mut self, font: &Font) {
-        if self.text.refresh() {
-            self.rect.size = font.measure(self.text.as_str());
-        }
-    }
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Label {
     fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     fn update(&mut self, cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
-        if let Some(renderer) = cx.renderer() {
-            self.sync_and_refit(&renderer.get_font_from_id(self.font_id));
+        if self.text.refresh() {
+            self.rect.size = cx.measure_text(self.font_id, self.text.as_str());
         }
     }
 
     fn render(&self, app: &App) {
-        with_font(&app.renderer, Some(self.font_id), || {
-            app.renderer
-                .draw_text(self.rect.pos, self.text.as_str(), self.color.get())
-        });
+        app.renderer.draw_text_in(
+            self.font_id,
+            self.rect.pos,
+            self.text.as_str(),
+            self.color.get(),
+        );
     }
 
     fn measure(&self) -> Vec2 {
@@ -82,9 +78,21 @@ mod tests {
     };
 
     use super::*;
-    use crate::ui::test_util::place_at;
-    use crate::{registry::Handle, render::text::test_font};
+    use crate::{
+        registry::Handle,
+        render::text::test_font,
+        ui::{
+            test_util::{click_at, cx, hover_at, place_at, Stub},
+            widget::{dispatch, handle},
+            Container,
+        },
+    };
     use nalgebra_glm::{vec2, vec4};
+
+    fn update(l: &mut Label) {
+        let input = hover_at(0.0, 0.0);
+        handle::<u32>(&cx(&input), l, &mut MsgQueue::new());
+    }
 
     fn font() -> Font {
         test_font(Handle::for_tests(0))
@@ -119,11 +127,33 @@ mod tests {
         assert_eq!(l.text.as_str(), "ab");
         assert_eq!(Widget::<u32>::measure(&l), vec2(20.0, 16.0));
         *src.borrow_mut() = "abcd".into();
-        l.sync_and_refit(&font());
+        assert_eq!(Widget::<u32>::measure(&l), vec2(20.0, 16.0));
+        update(&mut l);
         assert_eq!(l.text.as_str(), "abcd");
         assert_eq!(Widget::<u32>::measure(&l), vec2(40.0, 16.0));
-        l.sync_and_refit(&font());
-        assert_eq!(Widget::<u32>::measure(&l), vec2(40.0, 16.0));
+        *src.borrow_mut() = "a\nbc".into();
+        update(&mut l);
+        assert_eq!(Widget::<u32>::measure(&l), vec2(20.0, 36.0));
+    }
+
+    #[test]
+    fn a_root_container_moves_a_bound_labels_siblings_when_its_text_grows() {
+        let src = Rc::new(RefCell::new("ab".to_string()));
+        let (stub, pos) = Stub::new(10.0, 10.0);
+        let mut c: Container<u32> = crate::container![label(src.clone()), stub];
+        let input = click_at(500.0, 500.0);
+        dispatch(&cx(&input), &mut c);
+        assert_eq!(pos.get(), vec2(8.0, 32.0));
+        *src.borrow_mut() = "a\nbc".into();
+        dispatch(&cx(&input), &mut c);
+        assert_eq!(pos.get(), vec2(8.0, 52.0));
+    }
+
+    #[test]
+    fn a_fixed_label_keeps_its_size_through_updates() {
+        let mut l = label("abc");
+        update(&mut l);
+        assert_eq!(Widget::<u32>::measure(&l), vec2(30.0, 16.0));
     }
 
     #[test]

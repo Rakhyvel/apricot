@@ -9,7 +9,7 @@ use crate::{
         icon::{draw_icon, Icon},
         pointer::Pointer,
         style::{Border, Look, Style, STYLE},
-        widget::{with_font, MsgQueue, UpdateCx, Widget},
+        widget::{MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -196,23 +196,22 @@ impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
         };
         draw_icon(r, arrow, &self.arrow_rect(), look.text);
 
-        with_font(r, Some(self.font_id), || {
-            r.draw_text(header.pos + TEXT_PAD, self.shown_label(), look.text);
-            if !self.open {
-                return;
+        let font = self.font_id;
+        r.draw_text_in(font, header.pos + TEXT_PAD, self.shown_label(), look.text);
+        if !self.open {
+            return;
+        }
+        r.with_draw_layer(10, || {
+            for (i, (label, _)) in self.options.iter().enumerate() {
+                let option_rect = self.option_rect(i);
+                let look = if self.hovered_option == Some(i) || self.selected == Some(i) {
+                    self.hovered
+                } else {
+                    self.normal
+                };
+                look.draw_box(r, option_rect);
+                r.draw_text_in(font, option_rect.pos + TEXT_PAD, label, look.text);
             }
-            r.with_draw_layer(10, || {
-                for (i, (label, _)) in self.options.iter().enumerate() {
-                    let option_rect = self.option_rect(i);
-                    let look = if self.hovered_option == Some(i) || self.selected == Some(i) {
-                        self.hovered
-                    } else {
-                        self.normal
-                    };
-                    look.draw_box(r, option_rect);
-                    r.draw_text(option_rect.pos + TEXT_PAD, label, look.text);
-                }
-            });
         });
     }
 

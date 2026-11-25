@@ -3,13 +3,13 @@ use nalgebra_glm::{vec2, Vec2, Vec4};
 use crate::{
     app::App,
     geometry::rectangle::Rectangle,
-    render::{assets::FontId, RenderContext},
+    render::{assets::FontId, text::Font, RenderContext},
     ui::{
         bind::Bound,
         icon::{draw_icon, Icon},
         pointer::Press,
         style::{Border, Look, Style, CLEAR, STYLE},
-        widget::{measure_text, with_font, MsgQueue, UpdateCx, Widget},
+        widget::{MsgQueue, UpdateCx, Widget},
     },
 };
 
@@ -96,12 +96,12 @@ enum ButtonContent {
 }
 
 impl ButtonContent {
-    fn draw(&self, rect: &Rectangle, color: Vec4, renderer: &RenderContext) {
+    fn draw(&self, rect: &Rectangle, font: FontId, color: Vec4, renderer: &RenderContext) {
         match self {
             ButtonContent::Text(str) => {
-                let text_size = renderer.measure_text(str);
+                let text_size = renderer.measure_text_in(font, str);
                 let pos = (rect.pos + (rect.size - text_size) * 0.5).map(f32::floor);
-                renderer.draw_text(pos, str, color);
+                renderer.draw_text_in(font, pos, str, color);
             }
             ButtonContent::Icon(icon) => draw_icon(renderer, icon.get(), rect, color),
         }
@@ -114,12 +114,18 @@ impl<Msg> Button<Msg> {
         Self::with_content(size, ButtonContent::Text(label.into()))
     }
 
-    pub fn fit(label: impl Into<String>, font: FontId, app: &App, pad: Vec2) -> Self {
-        let label = label.into();
-        let size = measure_text(&app.renderer, Some(font), &label) + pad * 2.0;
-        let mut retval = Self::with_content(size, ButtonContent::Text(label));
-        retval.font = Some(font);
-        retval
+    pub fn fit(
+        label: impl Into<String>,
+        font: FontId,
+        renderer: &RenderContext,
+        pad: Vec2,
+    ) -> Self {
+        Self::fit_measured(label.into(), font, &renderer.get_font_from_id(font), pad)
+    }
+
+    fn fit_measured(label: String, font_id: FontId, font: &Font, pad: Vec2) -> Self {
+        let size = font.measure(&label) + pad * 2.0;
+        Self::with_content(size, ButtonContent::Text(label)).font(font_id)
     }
 
     pub fn icon(size: Vec2, icon: impl Into<Bound<Icon>>) -> Self {
@@ -181,7 +187,8 @@ impl<Msg: Clone + 'static> Widget<Msg> for Button<Msg> {
         let r = &app.renderer;
         let look = self.current_look();
         look.draw_box(r, self.rect);
-        with_font(r, self.font, || self.content.draw(&self.rect, look.text, r));
+        let font = self.font.unwrap_or_else(|| r.get_current_font_id());
+        self.content.draw(&self.rect, font, look.text, r);
     }
 
     fn measure(&self) -> Vec2 {
@@ -201,6 +208,8 @@ mod tests {
     use crate::ui::test_util::place_at;
     use crate::{
         input::Input,
+        registry::Handle,
+        render::text::{test_font, test_font_with_height},
         ui::test_util::{click_at, hover_at, msgs, pointer},
     };
 
@@ -280,6 +289,20 @@ mod tests {
         assert_eq!(icon(&b), Icon::Pause);
         let fixed: Button<u32> = Button::icon(vec2(30.0, 30.0), Icon::FastForward);
         assert_eq!(icon(&fixed), Icon::FastForward);
+    }
+
+    #[test]
+    fn a_fitted_button_is_its_label_plus_the_padding_on_both_sides() {
+        let font = test_font(Handle::for_tests(0));
+        let b: Button<u32> =
+            Button::fit_measured("Go".into(), Handle::for_tests(1), &font, vec2(12.0, 6.0));
+        assert_eq!(Widget::<u32>::measure(&b), vec2(44.0, 28.0));
+        assert_eq!(b.font, Some(Handle::for_tests(1)));
+        assert_eq!(b.content, ButtonContent::Text("Go".into()));
+        let tall = test_font_with_height(Handle::for_tests(0), 24);
+        let b: Button<u32> =
+            Button::fit_measured("Go".into(), Handle::for_tests(1), &tall, Vec2::zeros());
+        assert_eq!(Widget::<u32>::measure(&b), vec2(20.0, 24.0));
     }
 
     #[test]

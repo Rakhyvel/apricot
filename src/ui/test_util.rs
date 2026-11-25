@@ -13,6 +13,8 @@ use crate::{
         test_events::{motion, mouse_down, mouse_up, run_tick, wheel},
         Input,
     },
+    registry::Handle,
+    render::text::{test_font, Font},
     ui::{
         pointer::Pointer,
         widget::{MsgQueue, UpdateCx, Widget},
@@ -22,7 +24,6 @@ use crate::{
 pub(crate) struct Stub {
     size: Vec2,
     pos: Rc<Cell<Vec2>>,
-    source: Option<Rc<Cell<Vec2>>>,
 }
 
 impl Stub {
@@ -32,17 +33,9 @@ impl Stub {
             Self {
                 size: vec2(w, h),
                 pos: pos.clone(),
-                source: None,
             },
             pos,
         )
-    }
-
-    pub(crate) fn following(size: &Rc<Cell<Vec2>>) -> (Self, Rc<Cell<Vec2>>) {
-        let (mut stub, pos) = Self::new(0.0, 0.0);
-        stub.size = size.get();
-        stub.source = Some(size.clone());
-        (stub, pos)
     }
 
     pub(crate) fn boxed<Msg: Clone + 'static>(
@@ -57,11 +50,7 @@ impl Stub {
 impl<Msg: Clone + 'static> Widget<Msg> for Stub {
     fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
-    fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
-        if let Some(source) = &self.source {
-            self.size = source.get();
-        }
-    }
+    fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     fn render(&self, _app: &App) {}
 
@@ -178,7 +167,10 @@ pub(crate) fn pointer(input: &Input) -> Pointer<'_> {
 }
 
 pub(crate) fn cx(input: &Input) -> UpdateCx<'_> {
-    UpdateCx::headless(input, vec2(800.0, 600.0))
+    thread_local! {
+        static FONT: &'static Font = Box::leak(Box::new(test_font(Handle::for_tests(0))));
+    }
+    UpdateCx::headless(input, vec2(800.0, 600.0), FONT.with(|font| *font))
 }
 
 pub(crate) fn place_at(widget: &mut dyn Widget<u32>, pos: Vec2) {

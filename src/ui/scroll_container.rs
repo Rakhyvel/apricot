@@ -15,7 +15,6 @@ pub struct ScrollContainer<Msg> {
     rect: Rectangle,
     child: Box<dyn Widget<Msg>>,
     offset: Vec2,
-    content_size: Vec2,
 }
 
 impl<Msg: Clone + 'static> ScrollContainer<Msg> {
@@ -27,12 +26,7 @@ impl<Msg: Clone + 'static> ScrollContainer<Msg> {
             },
             child: Box::new(child),
             offset: Vec2::zeros(),
-            content_size: Vec2::zeros(),
         }
-    }
-
-    fn max_offset(&self) -> f32 {
-        (self.content_size.y - self.rect.size.y).max(0.0)
     }
 
     fn scroll_by(&mut self, notches: f32) {
@@ -76,11 +70,12 @@ impl<Msg: Clone + 'static> Widget<Msg> for ScrollContainer<Msg> {
 
     fn place(&mut self, area: Rectangle) {
         self.rect.pos = area.pos;
-        self.content_size = self.child.measure();
-        self.offset.y = self.offset.y.clamp(0.0, self.max_offset());
+        let content_size = self.child.measure();
+        let max_offset = (content_size.y - self.rect.size.y).max(0.0);
+        self.offset.y = self.offset.y.clamp(0.0, max_offset);
         self.child.place(Rectangle {
             pos: area.pos - self.offset,
-            size: self.content_size,
+            size: content_size,
         });
     }
 }

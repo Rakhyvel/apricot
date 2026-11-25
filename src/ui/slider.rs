@@ -1,6 +1,6 @@
 use std::{cell::Cell, marker::PhantomData, rc::Rc};
 
-use nalgebra_glm::Vec2;
+use nalgebra_glm::{Vec2, Vec4};
 
 use crate::{
     app::App,
@@ -8,7 +8,7 @@ use crate::{
     ui::{
         bind::Bound,
         pointer::{Drag, Pointer},
-        style::{Look, Style, STYLE},
+        style::{Style, STYLE},
         widget::{MsgQueue, UpdateCx, Widget},
     },
 };
@@ -19,14 +19,13 @@ pub struct Slider<Msg> {
     rect: Rectangle,
     value: Bound<f32>, // normalized 0..1
     drag: Drag,
-    track: Look,
-    knob: Look,
+    track: Vec4,
+    knob: Vec4,
     _msg: PhantomData<Msg>,
 }
 
 impl<Msg> Slider<Msg> {
     pub fn new(size: Vec2, value: Rc<Cell<f32>>) -> Self {
-        let (track, knob) = looks(&STYLE);
         Self {
             rect: Rectangle {
                 pos: Vec2::zeros(),
@@ -34,14 +33,15 @@ impl<Msg> Slider<Msg> {
             },
             value: value.into(),
             drag: Drag::default(),
-            track,
-            knob,
+            track: STYLE.border,
+            knob: STYLE.accent,
             _msg: PhantomData,
         }
     }
 
     pub fn use_style(mut self, style: &Style) -> Self {
-        (self.track, self.knob) = looks(style);
+        self.track = style.border;
+        self.knob = style.accent;
         self
     }
 
@@ -60,15 +60,6 @@ impl<Msg> Slider<Msg> {
     }
 }
 
-fn looks(style: &Style) -> (Look, Look) {
-    let plain = |fill| Look {
-        fill,
-        text: style.text,
-        border: None,
-    };
-    (plain(style.border), plain(style.accent))
-}
-
 impl<Msg: Clone + 'static> Widget<Msg> for Slider<Msg> {
     fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
@@ -81,11 +72,11 @@ impl<Msg: Clone + 'static> Widget<Msg> for Slider<Msg> {
         let cy = self.rect.pos.y + self.rect.size.y * 0.5;
         r.fill_rect(
             Rectangle::new(self.rect.pos.x, cy - TRACK * 0.5, self.rect.size.x, TRACK),
-            self.track.fill,
+            self.track,
         );
         r.fill_rect(
             Rectangle::new(self.knob_x() - 3.0, cy - 8.0, 6.0, 16.0),
-            self.knob.fill,
+            self.knob,
         );
     }
 
@@ -144,8 +135,8 @@ mod tests {
     #[test]
     fn it_starts_from_the_default_style() {
         let (s, _) = slider();
-        assert_eq!(s.track.fill, STYLE.border);
-        assert_eq!(s.knob.fill, STYLE.accent);
+        assert_eq!(s.track, STYLE.border);
+        assert_eq!(s.knob, STYLE.accent);
     }
 
     #[test]

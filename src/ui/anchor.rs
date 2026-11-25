@@ -5,7 +5,7 @@ use crate::{
     geometry::rectangle::Rectangle,
     input::MouseButton,
     ui::pointer::Pointer,
-    ui::widget::{window_size, MsgQueue, UpdateCx, Widget},
+    ui::widget::{MsgQueue, UpdateCx, Widget},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +48,7 @@ impl AnchorPoint {
 
 pub struct Anchor<Msg> {
     rect: Rectangle,
+    area: Rectangle,
     child: Box<dyn Widget<Msg>>,
     anchor: AnchorPoint,
     margin: Vec2,
@@ -55,14 +56,13 @@ pub struct Anchor<Msg> {
 
 impl<Msg: Clone + 'static> Anchor<Msg> {
     pub fn new(child: impl Widget<Msg> + 'static, anchor: AnchorPoint) -> Self {
-        let mut retval = Self {
+        Self {
             rect: Rectangle::default(),
+            area: Rectangle::default(),
             child: Box::new(child),
             anchor,
             margin: Vec2::zeros(),
-        };
-        retval.layout(retval.rect.pos);
-        retval
+        }
     }
 
     pub fn margin(mut self, margin: Vec2) -> Self {
@@ -72,19 +72,7 @@ impl<Msg: Clone + 'static> Anchor<Msg> {
 
     pub fn set_child(&mut self, child: impl Widget<Msg> + 'static) {
         self.child = Box::new(child);
-        self.layout(self.rect.pos);
-    }
-
-    /// Force layout to the correct anchored position immediately, without waiting for the next update().
-    /// Call this after constructing or rebuilding an Anchor so the first render is in the right place.
-    pub fn reposition(&mut self, app: &App) {
-        self.place(window_size(app));
-    }
-
-    fn place(&mut self, window: Vec2) {
-        self.rect.pos = self.anchor.place(window, self.child.size(), self.margin);
-        self.child.layout(self.rect.pos);
-        self.rect.size = self.child.size();
+        self.place(self.area);
     }
 
     fn swallow_click(&self, pointer: Pointer) {
@@ -96,7 +84,6 @@ impl<Msg: Clone + 'static> Anchor<Msg> {
 
 impl<Msg: Clone + 'static> Widget<Msg> for Anchor<Msg> {
     fn overlay_update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
-        self.place(cx.window);
         self.child.overlay_update(cx, msgq);
     }
 
@@ -109,13 +96,18 @@ impl<Msg: Clone + 'static> Widget<Msg> for Anchor<Msg> {
         self.child.render(app);
     }
 
-    fn size(&self) -> Vec2 {
-        self.rect.size
+    fn measure(&self) -> Vec2 {
+        self.child.measure() + self.margin * 2.0
     }
 
-    fn layout(&mut self, _pos: Vec2) {
-        self.child.layout(self.rect.pos);
-        self.rect.size = self.child.size();
+    fn place(&mut self, area: Rectangle) {
+        let size = self.child.measure();
+        self.area = area;
+        self.rect = Rectangle {
+            pos: area.pos + self.anchor.place(area.size, size, self.margin),
+            size,
+        };
+        self.child.place(self.rect);
     }
 }
 
@@ -125,11 +117,13 @@ mod tests {
     use crate::ui::{
         test_util::{click_at, cx, Stub},
         widget::dispatch,
+        widget::place_in,
     };
 
     fn clicked_anchor_at(x: f32, y: f32) -> bool {
         let (stub, _) = Stub::new(SIZE.x, SIZE.y);
         let mut anchor = Anchor::<u32>::new(stub, AnchorPoint::TopLeft).margin(MARGIN);
+        place_in(WINDOW, &mut anchor);
         let input = click_at(x, y);
         dispatch(&cx(&input), &mut anchor);
         input.is_click_consumed()
@@ -141,15 +135,6 @@ mod tests {
         assert!(clicked_anchor_at(109.0, 69.0));
         assert!(!clicked_anchor_at(5.0, 5.0));
         assert!(!clicked_anchor_at(300.0, 300.0));
-    }
-
-    #[test]
-    fn it_places_itself_in_the_window_it_is_dispatched_in() {
-        let (stub, pos) = Stub::new(SIZE.x, SIZE.y);
-        let mut anchor = Anchor::<u32>::new(stub, AnchorPoint::BottomRight).margin(MARGIN);
-        let input = click_at(0.0, 0.0);
-        dispatch(&cx(&input), &mut anchor);
-        assert_eq!(pos.get(), WINDOW - SIZE - MARGIN);
     }
 
     const WINDOW: Vec2 = Vec2::new(800.0, 600.0);
@@ -179,29 +164,43 @@ mod tests {
     fn placing_moves_the_child_and_takes_its_size() {
         let (stub, pos) = Stub::new(SIZE.x, SIZE.y);
         let mut anchor = Anchor::<u32>::new(stub, AnchorPoint::BottomRight).margin(MARGIN);
-        anchor.place(WINDOW);
+        place_in(WINDOW, &mut anchor);
         assert_eq!(pos.get(), vec2(690.0, 530.0));
         assert_eq!(anchor.rect, Rectangle::new(690.0, 530.0, 100.0, 50.0));
-        assert_eq!(Widget::<u32>::size(&anchor), SIZE);
     }
 
     #[test]
-    fn a_parent_laying_it_out_does_not_move_it_off_its_anchor() {
+    fn it_anchors_inside_whatever_area_it_is_given() {
         let (stub, pos) = Stub::new(SIZE.x, SIZE.y);
         let mut anchor = Anchor::<u32>::new(stub, AnchorPoint::Center);
-        anchor.place(WINDOW);
-        anchor.layout(vec2(3.0, 4.0));
-        assert_eq!(pos.get(), vec2(350.0, 275.0));
+        anchor.place(Rectangle::new(100.0, 200.0, 300.0, 150.0));
+        assert_eq!(pos.get(), vec2(200.0, 250.0));
     }
 
     #[test]
-    fn a_new_child_is_put_where_the_old_one_was() {
+    fn its_margin_is_room_around_the_child_wherever_it_is_anchored() {
+        use AnchorPoint::*;
+        for point in [TopLeft, Center, BottomRight] {
+            let (stub, pos) = Stub::new(SIZE.x, SIZE.y);
+            let mut anchor = Anchor::<u32>::new(stub, point).margin(MARGIN);
+            let size = Widget::<u32>::measure(&anchor);
+            assert_eq!(size, vec2(120.0, 90.0));
+            anchor.place(Rectangle {
+                pos: vec2(5.0, 5.0),
+                size,
+            });
+            assert_eq!(pos.get(), vec2(15.0, 25.0), "{point:?}");
+        }
+    }
+
+    #[test]
+    fn a_new_child_is_anchored_in_the_same_area() {
         let (first, _) = Stub::new(SIZE.x, SIZE.y);
-        let mut anchor = Anchor::<u32>::new(first, AnchorPoint::TopLeft).margin(MARGIN);
-        anchor.place(WINDOW);
+        let mut anchor = Anchor::<u32>::new(first, AnchorPoint::BottomRight).margin(MARGIN);
+        place_in(WINDOW, &mut anchor);
         let (second, pos) = Stub::new(5.0, 6.0);
         anchor.set_child(second);
-        assert_eq!(pos.get(), MARGIN);
-        assert_eq!(Widget::<u32>::size(&anchor), vec2(5.0, 6.0));
+        assert_eq!(pos.get(), WINDOW - vec2(5.0, 6.0) - MARGIN);
+        assert_eq!(anchor.rect.size, vec2(5.0, 6.0));
     }
 }

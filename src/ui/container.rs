@@ -42,6 +42,56 @@ pub enum Justify {
     SpaceBetween,
 }
 
+impl Flow {
+    fn split<T>(self, x: T, y: T) -> (T, T) {
+        match self {
+            Flow::Vertical => (y, x),
+            Flow::Horizontal => (x, y),
+        }
+    }
+
+    fn main(self, v: Vec2) -> f32 {
+        self.split(v.x, v.y).0
+    }
+
+    fn cross(self, v: Vec2) -> f32 {
+        self.split(v.x, v.y).1
+    }
+
+    fn compose(self, main: f32, cross: f32) -> Vec2 {
+        let (x, y) = self.split(main, cross);
+        vec2(x, y)
+    }
+}
+
+impl Align {
+    fn offset(self, room: f32, size: f32) -> f32 {
+        match self {
+            Align::Start => 0.0,
+            Align::Center => room / 2.0 - size / 2.0,
+            Align::End => room - size,
+        }
+    }
+}
+
+impl Justify {
+    fn offsets(self, free: f32, count: usize, gap: f32) -> (f32, f32) {
+        let n = count as f32;
+        let leftover = (free - gap * (n - 1.0)).max(0.0);
+        match self {
+            Justify::Start => (0.0, gap),
+            Justify::Center => (leftover / 2.0, gap),
+            Justify::End => (leftover, gap),
+            Justify::SpaceAround => {
+                let s = (free / (n + 1.0)).max(0.0);
+                (s, s)
+            }
+            Justify::SpaceBetween if count > 1 => (0.0, (free / (n - 1.0)).max(0.0)),
+            Justify::SpaceBetween => (0.0, 0.0),
+        }
+    }
+}
+
 pub struct Container<Msg> {
     rect: Rectangle,
     children: Vec<Box<dyn Widget<Msg>>>,
@@ -83,7 +133,7 @@ impl Extent {
 
 impl<Msg: Clone + 'static> Container<Msg> {
     pub fn new(children: Vec<Box<dyn Widget<Msg>>>) -> Self {
-        let mut retval = Self {
+        Self {
             rect: Rectangle::default(),
             children,
             flow: Flow::Vertical,
@@ -96,63 +146,52 @@ impl<Msg: Clone + 'static> Container<Msg> {
             gap: 8.0,
             background: None,
             border: None,
-        };
-        retval.layout(retval.rect.pos);
-        retval
+        }
     }
 
     pub fn flow(mut self, flow: Flow) -> Self {
         self.flow = flow;
-        self.layout(self.rect.pos);
         self
     }
 
     pub fn justify(mut self, justify: Justify) -> Self {
         self.justify = justify;
-        self.layout(self.rect.pos);
         self
     }
 
     pub fn cross_align(mut self, cross_align: Align) -> Self {
         self.cross_align = cross_align;
-        self.layout(self.rect.pos);
         self
     }
 
     pub fn fixed_size(mut self, size: Vec2) -> Self {
         self.width = Extent::Fixed(size.x);
         self.height = Extent::Fixed(size.y);
-        self.layout(self.rect.pos);
         self
     }
 
     pub fn fixed_width(mut self, width: f32) -> Self {
         self.width = Extent::Fixed(width);
-        self.layout(self.rect.pos);
         self
     }
 
     pub fn fixed_height(mut self, height: f32) -> Self {
         self.height = Extent::Fixed(height);
-        self.layout(self.rect.pos);
         self
     }
 
     pub fn min_size(mut self, min: Vec2) -> Self {
         self.min_size = min;
-        self.layout(self.rect.pos);
         self
     }
 
     pub fn padding(mut self, padding: Vec2) -> Self {
         self.padding = padding;
-        self.layout(self.rect.pos);
         self
     }
 
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = gap;
-        self.layout(self.rect.pos);
         self
     }
 
@@ -168,7 +207,44 @@ impl<Msg: Clone + 'static> Container<Msg> {
 
     pub fn push(&mut self, child: impl Widget<Msg> + 'static) {
         self.children.push(Box::new(child));
-        self.layout(self.rect.pos);
+    }
+
+    fn sizes(&self) -> Vec<Vec2> {
+        self.children.iter().map(|child| child.measure()).collect()
+    }
+
+    fn measure_from(&self, sizes: &[Vec2]) -> Vec2 {
+        let flow = self.flow;
+        let gaps = sizes.len().saturating_sub(1) as f32 * self.gap;
+        let main = sizes.iter().map(|s| flow.main(*s)).sum::<f32>() + gaps;
+        let cross = sizes.iter().map(|s| flow.cross(*s)).fold(0.0, f32::max);
+        let content = flow.compose(main, cross) + self.padding * 2.0;
+        vec2(
+            self.width.resolve(content.x, self.min_size.x),
+            self.height.resolve(content.y, self.min_size.y),
+        )
+    }
+
+    fn spacing(&self, sizes: &[Vec2]) -> (f32, f32) {
+        let flow = self.flow;
+        let (main_extent, _) = flow.split(self.width, self.height);
+        match main_extent.fixed() {
+            Some(fixed) => {
+                let used = sizes.iter().map(|s| flow.main(*s)).sum::<f32>();
+                let free = fixed - flow.main(self.padding) * 2.0 - used;
+                self.justify.offsets(free, sizes.len(), self.gap)
+            }
+            None => (0.0, self.gap),
+        }
+    }
+
+    fn cross_room(&self, sizes: &[Vec2]) -> f32 {
+        let flow = self.flow;
+        let (_, cross_extent) = flow.split(self.width, self.height);
+        let widest = sizes.iter().map(|s| flow.cross(*s)).fold(0.0, f32::max);
+        cross_extent
+            .fixed()
+            .map_or(widest, |c| c - flow.cross(self.padding) * 2.0)
     }
 }
 
@@ -208,121 +284,29 @@ impl<Msg: Clone + 'static> Widget<Msg> for Container<Msg> {
         }
     }
 
-    fn size(&self) -> Vec2 {
-        self.rect.size
+    fn measure(&self) -> Vec2 {
+        self.measure_from(&self.sizes())
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.rect.pos = pos;
-
-        // Offset children by padding
-        let inner_pos = pos + self.padding;
-
-        // Collect child sizes
-        let child_sizes: Vec<Vec2> = self
-            .children
-            .iter_mut()
-            .map(|child| {
-                child.layout(Vec2::zeros());
-                child.size()
-            })
-            .collect();
-
-        let max_content_size = child_sizes
-            .iter()
-            .fold(Vec2::zeros(), |acc, s| nalgebra_glm::max2(&acc, s));
-        let additive_content_size = child_sizes.iter().fold(Vec2::zeros(), |acc, s| acc + *s);
-
-        let n = self.children.len() as f32;
-        let (main_fixed, main_padding, additive_main) = match self.flow {
-            Flow::Vertical => (self.height.fixed(), self.padding.y, additive_content_size.y),
-            Flow::Horizontal => (self.width.fixed(), self.padding.x, additive_content_size.x),
+    fn place(&mut self, area: Rectangle) {
+        let sizes = self.sizes();
+        self.rect = Rectangle {
+            pos: area.pos,
+            size: self.measure_from(&sizes),
         };
-        let gap = self.gap;
-
-        let (lead, between) = if let Some(main_fixed) = main_fixed {
-            let main_size = main_fixed - main_padding * 2.0;
-            let leftover = (main_size - additive_main - gap * (n - 1.0)).max(0.0);
-            match self.justify {
-                Justify::Start => (0.0, gap),
-                Justify::Center => (leftover / 2.0, gap),
-                Justify::End => (leftover, gap),
-                Justify::SpaceAround => {
-                    let s = ((main_size - additive_main) / (n + 1.0)).max(0.0);
-                    (s, s)
-                }
-                Justify::SpaceBetween => {
-                    if n > 1.0 {
-                        (0.0, ((main_size - additive_main) / (n - 1.0)).max(0.0))
-                    } else {
-                        (0.0, 0.0)
-                    }
-                }
-            }
-        } else {
-            (0.0, gap)
-        };
-
-        let mut main_offset = lead;
-
-        for (child, child_size) in self.children.iter_mut().zip(child_sizes.iter()) {
-            // Cross axis: how to position perpendicular to flow
-            let cross_size_available = match self.flow {
-                Flow::Vertical => self
-                    .width
-                    .fixed()
-                    .map_or(max_content_size.x, |w| w - self.padding.x * 2.0),
-                Flow::Horizontal => self
-                    .height
-                    .fixed()
-                    .map_or(max_content_size.y, |h| h - self.padding.y * 2.0),
-            };
-            let cross_child_size = match self.flow {
-                Flow::Vertical => child_size.x,
-                Flow::Horizontal => child_size.y,
-            };
-            let cross_offset = match self.cross_align {
-                Align::Start => 0.0,
-                Align::Center => cross_size_available / 2.0 - cross_child_size / 2.0,
-                Align::End => cross_size_available - cross_child_size,
-            };
-
-            // Compute child position from main + cross offsets
-            let child_pos = match self.flow {
-                Flow::Vertical => vec2(inner_pos.x + cross_offset, inner_pos.y + main_offset),
-                Flow::Horizontal => vec2(inner_pos.x + main_offset, inner_pos.y + cross_offset),
-            };
-            child.layout(child_pos);
-
-            // Advance main axis and accumulate working size
-            match self.flow {
-                Flow::Vertical => {
-                    main_offset += between + child_size.y;
-                }
-                Flow::Horizontal => {
-                    main_offset += between + child_size.x;
-                }
-            }
+        let (lead, between) = self.spacing(&sizes);
+        let room = self.cross_room(&sizes);
+        let (flow, align) = (self.flow, self.cross_align);
+        let inner = area.pos + self.padding;
+        let mut main = lead;
+        for (child, size) in self.children.iter_mut().zip(sizes) {
+            let cross = align.offset(room, flow.cross(size));
+            child.place(Rectangle {
+                pos: inner + flow.compose(main, cross),
+                size,
+            });
+            main += between + flow.main(size);
         }
-
-        // Size ourselves from the children we just placed
-        let gaps = (n - 1.0).max(0.0) * gap;
-        let (main_extent, cross_extent) = match self.flow {
-            Flow::Vertical => (additive_content_size.y + gaps, max_content_size.x),
-            Flow::Horizontal => (additive_content_size.x + gaps, max_content_size.y),
-        };
-
-        let (extent_x, extent_y) = match self.flow {
-            Flow::Vertical => (cross_extent, main_extent),
-            Flow::Horizontal => (main_extent, cross_extent),
-        };
-
-        self.rect.size = vec2(
-            self.width
-                .resolve(extent_x + self.padding.x * 2.0, self.min_size.x),
-            self.height
-                .resolve(extent_y + self.padding.y * 2.0, self.min_size.y),
-        );
     }
 }
 
@@ -333,7 +317,7 @@ mod tests {
     use super::*;
     use crate::ui::{
         rule::Rule,
-        test_util::{click_at, cx, log, taken, Probe, Stub},
+        test_util::{click_at, cx, log, place_at, taken, Probe, Stub},
         widget::dispatch,
     };
 
@@ -376,32 +360,90 @@ mod tests {
         positions.iter().map(|p| p.get()).collect()
     }
 
+    fn placed(mut c: Container<u32>) -> Container<u32> {
+        place_at(&mut c, Vec2::zeros());
+        c
+    }
+
+    #[test]
+    fn a_flow_splits_a_vector_into_its_main_and_cross_parts() {
+        let v = vec2(3.0, 7.0);
+        assert_eq!(
+            (Flow::Vertical.main(v), Flow::Vertical.cross(v)),
+            (7.0, 3.0)
+        );
+        assert_eq!(
+            (Flow::Horizontal.main(v), Flow::Horizontal.cross(v)),
+            (3.0, 7.0)
+        );
+        assert_eq!(Flow::Vertical.compose(7.0, 3.0), v);
+        assert_eq!(Flow::Horizontal.compose(3.0, 7.0), v);
+    }
+
+    #[test]
+    fn justify_offsets_split_the_free_space_into_a_lead_and_a_gap() {
+        let cases = [
+            (Justify::Start, (0.0, 4.0)),
+            (Justify::Center, (21.0, 4.0)),
+            (Justify::End, (42.0, 4.0)),
+            (Justify::SpaceAround, (12.5, 12.5)),
+            (Justify::SpaceBetween, (0.0, 25.0)),
+        ];
+        for (justify, expected) in cases {
+            assert_eq!(justify.offsets(50.0, 3, 4.0), expected, "{justify:?}");
+        }
+    }
+
+    #[test]
+    fn justify_offsets_never_go_negative_when_the_children_overflow() {
+        assert_eq!(Justify::Center.offsets(5.0, 3, 4.0), (0.0, 4.0));
+        assert_eq!(Justify::End.offsets(5.0, 3, 4.0), (0.0, 4.0));
+        assert_eq!(Justify::SpaceAround.offsets(-10.0, 3, 4.0), (0.0, 0.0));
+        assert_eq!(Justify::SpaceBetween.offsets(-10.0, 3, 4.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn space_between_a_single_child_has_no_gap() {
+        assert_eq!(Justify::SpaceBetween.offsets(10.0, 1, 4.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn building_one_places_nothing_until_it_is_placed() {
+        let (children, pos) = stubs(&THREE);
+        let c = Container::new(children).gap(2.0);
+        assert_eq!(at(&pos), [Vec2::zeros(); 3]);
+        assert_eq!(c.measure(), vec2(76.0, 80.0));
+    }
+
     const THREE: [(f32, f32); 3] = [(40.0, 10.0), (20.0, 30.0), (60.0, 20.0)];
 
     #[test]
     fn vertical_stacks_down_with_gaps_and_wraps_its_children() {
         let (children, pos) = stubs(&THREE);
-        let c = Container::new(children);
+        let c = placed(Container::new(children));
         assert_eq!(at(&pos), [vec2(8.0, 8.0), vec2(8.0, 26.0), vec2(8.0, 64.0)]);
-        assert_eq!(c.size(), vec2(76.0, 92.0));
+        assert_eq!(c.measure(), vec2(76.0, 92.0));
+        assert_eq!(c.rect, Rectangle::new(0.0, 0.0, 76.0, 92.0));
     }
 
     #[test]
     fn horizontal_stacks_across() {
         let (children, pos) = stubs(&THREE);
-        let c = Container::new(children)
-            .flow(Flow::Horizontal)
-            .padding(vec2(2.0, 4.0))
-            .gap(5.0);
+        let c = placed(
+            Container::new(children)
+                .flow(Flow::Horizontal)
+                .padding(vec2(2.0, 4.0))
+                .gap(5.0),
+        );
         assert_eq!(at(&pos), [vec2(2.0, 4.0), vec2(47.0, 4.0), vec2(72.0, 4.0)]);
-        assert_eq!(c.size(), vec2(134.0, 38.0));
+        assert_eq!(c.measure(), vec2(134.0, 38.0));
     }
 
     #[test]
-    fn laying_it_out_somewhere_else_moves_every_child_with_it() {
+    fn placing_it_somewhere_else_moves_every_child_with_it() {
         let (children, pos) = stubs(&THREE);
         let mut c = Container::new(children);
-        c.layout(vec2(100.0, 200.0));
+        c.place(Rectangle::new(100.0, 200.0, 1.0, 1.0));
         assert_eq!(
             at(&pos),
             [vec2(108.0, 208.0), vec2(108.0, 226.0), vec2(108.0, 264.0)]
@@ -412,14 +454,14 @@ mod tests {
     #[test]
     fn cross_align_lines_children_up_against_the_widest() {
         let (children, pos) = stubs(&THREE);
-        Container::new(children).cross_align(Align::Center);
+        placed(Container::new(children).cross_align(Align::Center));
         assert_eq!(
             at(&pos).iter().map(|p| p.x).collect::<Vec<_>>(),
             [18.0, 28.0, 8.0]
         );
 
         let (children, pos) = stubs(&THREE);
-        Container::new(children).cross_align(Align::End);
+        placed(Container::new(children).cross_align(Align::End));
         assert_eq!(
             at(&pos).iter().map(|p| p.x).collect::<Vec<_>>(),
             [28.0, 48.0, 8.0]
@@ -429,14 +471,16 @@ mod tests {
     #[test]
     fn cross_align_uses_the_fixed_width_when_there_is_one() {
         let (children, pos) = stubs(&THREE);
-        let c = Container::new(children)
-            .fixed_width(116.0)
-            .cross_align(Align::End);
+        let c = placed(
+            Container::new(children)
+                .fixed_width(116.0)
+                .cross_align(Align::End),
+        );
         assert_eq!(
             at(&pos).iter().map(|p| p.x).collect::<Vec<_>>(),
             [68.0, 88.0, 48.0]
         );
-        assert_eq!(c.size(), vec2(116.0, 92.0));
+        assert_eq!(c.measure(), vec2(116.0, 92.0));
     }
 
     fn along(flow: Flow, main: f32, cross: f32) -> Vec2 {
@@ -455,12 +499,14 @@ mod tests {
             })
             .collect();
         let (children, pos) = stubs(&sizes);
-        Container::new(children)
-            .flow(flow)
-            .padding(along(flow, 5.0, 3.0))
-            .gap(4.0)
-            .fixed_size(along(flow, 100.0, 50.0))
-            .justify(justify);
+        placed(
+            Container::new(children)
+                .flow(flow)
+                .padding(along(flow, 5.0, 3.0))
+                .gap(4.0)
+                .fixed_size(along(flow, 100.0, 50.0))
+                .justify(justify),
+        );
         at(&pos)
     }
 
@@ -483,14 +529,16 @@ mod tests {
 
     fn cross_aligned(align: Align, fixed_height: Option<f32>) -> Vec<f32> {
         let (children, pos) = stubs(&THREE);
-        let c = Container::new(children)
+        let mut c = Container::new(children)
             .flow(Flow::Horizontal)
             .padding(vec2(2.0, 4.0))
             .gap(5.0)
             .cross_align(align);
         if let Some(height) = fixed_height {
-            assert_eq!(c.fixed_height(height).size(), vec2(134.0, height));
+            c = c.fixed_height(height);
+            assert_eq!(c.measure(), vec2(134.0, height));
         }
+        placed(c);
         at(&pos).iter().map(|p| p.y).collect()
     }
 
@@ -511,20 +559,24 @@ mod tests {
     #[test]
     fn justify_does_nothing_when_the_main_axis_wraps_its_children() {
         let (children, pos) = stubs(&[(10.0, 10.0), (10.0, 10.0)]);
-        Container::new(children)
-            .flow(Flow::Horizontal)
-            .fixed_height(50.0)
-            .justify(Justify::End);
+        placed(
+            Container::new(children)
+                .flow(Flow::Horizontal)
+                .fixed_height(50.0)
+                .justify(Justify::End),
+        );
         assert_eq!(at(&pos)[0].x, 8.0);
     }
 
     #[test]
     fn space_between_with_one_child_puts_it_at_the_start() {
         let (children, pos) = stubs(&[(10.0, 10.0)]);
-        Container::new(children)
-            .padding(Vec2::zeros())
-            .fixed_size(vec2(10.0, 100.0))
-            .justify(Justify::SpaceBetween);
+        placed(
+            Container::new(children)
+                .padding(Vec2::zeros())
+                .fixed_size(vec2(10.0, 100.0))
+                .justify(Justify::SpaceBetween),
+        );
         assert_eq!(at(&pos), [vec2(0.0, 0.0)]);
     }
 
@@ -532,44 +584,48 @@ mod tests {
     fn min_size_only_ever_grows_it() {
         let (children, _) = stubs(&THREE);
         let c = Container::new(children).min_size(vec2(200.0, 10.0));
-        assert_eq!(c.size(), vec2(200.0, 92.0));
+        assert_eq!(c.measure(), vec2(200.0, 92.0));
     }
 
     #[test]
     fn fixed_sizes_stay_put() {
         let (children, _) = stubs(&THREE);
         let c = Container::new(children).fixed_size(vec2(5.0, 6.0));
-        assert_eq!(c.size(), vec2(5.0, 6.0));
+        assert_eq!(c.measure(), vec2(5.0, 6.0));
         let (children, _) = stubs(&THREE);
         let c = Container::new(children).fixed_height(6.0);
-        assert_eq!(c.size(), vec2(76.0, 6.0));
+        assert_eq!(c.measure(), vec2(76.0, 6.0));
     }
 
     #[test]
     fn an_empty_container_is_just_its_padding() {
         let c: Container<u32> = Container::new(vec![]);
         assert!(c.children.is_empty());
-        assert_eq!(c.size(), vec2(16.0, 16.0));
+        assert_eq!(c.measure(), vec2(16.0, 16.0));
     }
 
     #[test]
-    fn pushing_a_child_lays_it_out_after_the_others() {
+    fn a_pushed_child_goes_after_the_others() {
         let (children, _) = stubs(&THREE);
         let mut c = Container::new(children);
         let (stub, pos) = Stub::new(10.0, 10.0);
         c.push(stub);
+        let c = placed(c);
         assert_eq!(c.children.len(), 4);
         assert_eq!(pos.get(), vec2(8.0, 92.0));
-        assert_eq!(c.size(), vec2(76.0, 110.0));
+        assert_eq!(c.measure(), vec2(76.0, 110.0));
     }
 
     #[test]
     fn the_macro_boxes_mixed_widgets() {
         let (stub, pos) = Stub::new(10.0, 10.0);
-        let c: Container<u32> = crate::container![Rule::horizontal(50.0).thickness(2.0), stub];
+        let c: Container<u32> = placed(crate::container![
+            Rule::horizontal(50.0).thickness(2.0),
+            stub
+        ]);
 
         assert_eq!(c.children.len(), 2);
         assert_eq!(pos.get(), vec2(8.0, 18.0));
-        assert_eq!(c.size(), vec2(66.0, 36.0));
+        assert_eq!(c.measure(), vec2(66.0, 36.0));
     }
 }

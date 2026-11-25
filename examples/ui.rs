@@ -9,8 +9,8 @@ use apricot::{
     error::Error,
     render::assets::FontId,
     ui::{
-        recv_msgs, Align, Anchor, AnchorPoint, Button, ButtonLook, Container, Dropdown, Flow, Icon,
-        Label, Modal, ProgressBar, Rule, ScrollContainer, Shape, Slider, Toggle, Widget, STYLE,
+        Align, Anchor, AnchorPoint, Button, ButtonLook, Container, Dropdown, Flow, Icon, Label,
+        Layers, Modal, ProgressBar, Rule, ScrollContainer, Shape, Slider, Toggle, STYLE,
     },
 };
 use nalgebra_glm::{vec2, vec4, Vec2, Vec4};
@@ -51,9 +51,8 @@ fn text(s: impl Into<String>) -> Text {
 }
 
 struct Demo {
-    panel: Anchor<Msg>,
-    hud: Anchor<Msg>,
-    about: Modal<Msg>,
+    ui: Layers<Msg>,
+    about: Rc<Cell<bool>>,
     clicks: u32,
     clicks_text: Text,
     playing: bool,
@@ -91,9 +90,8 @@ impl Demo {
         )?;
 
         let mut demo = Self {
-            panel: Anchor::new(Rule::horizontal(0.0), AnchorPoint::TopLeft),
-            hud: Anchor::new(Rule::horizontal(0.0), AnchorPoint::BottomRight),
-            about: Modal::new(Rule::horizontal(0.0)),
+            ui: Layers::new(),
+            about: Rc::new(Cell::new(false)),
             clicks: 0,
             clicks_text: text("Clicked 0 times"),
             playing: true,
@@ -113,14 +111,14 @@ impl Demo {
             log_text: text("Nothing yet"),
             fps_text: text("0 FPS"),
         };
-        demo.panel = demo
-            .build_panel(app, font, title_font)
-            .margin(vec2(16.0, 16.0));
-        demo.hud = demo.build_hud(app, font).margin(vec2(16.0, 16.0));
-        demo.about = demo.build_about(app, font, title_font);
-        demo.panel.reposition(app);
-        demo.hud.reposition(app);
-        demo.about.reposition(app);
+        demo.ui = Layers::new()
+            .layer(
+                demo.build_panel(app, font, title_font)
+                    .margin(vec2(16.0, 16.0)),
+            )
+            .layer(demo.build_hud(app, font).margin(vec2(16.0, 16.0)))
+            .layer(demo.build_about(app, font, title_font));
+        demo.ui.layout(app);
         Ok(demo)
     }
 
@@ -255,7 +253,9 @@ impl Demo {
         .cross_align(Align::Center)
         .background_color(STYLE.surface)
         .border(STYLE.accent, 1.0);
-        Modal::new(content).backdrop(vec4(0.0, 0.0, 0.0, 0.55))
+        Modal::new(content)
+            .shown(self.about.clone())
+            .backdrop(vec4(0.0, 0.0, 0.0, 0.55))
     }
 
     fn set_speed(&mut self, speed: u32) {
@@ -291,8 +291,8 @@ impl Demo {
 
                 *self.swatch_text.borrow_mut() = format!("{name} text");
             }
-            Msg::ShowAbout => self.about.set_shown(true),
-            Msg::CloseAbout => self.about.set_shown(false),
+            Msg::ShowAbout => self.about.set(true),
+            Msg::CloseAbout => self.about.set(false),
             Msg::Quit => return SceneCommand::Pop(1),
         }
         *self.clicks_text.borrow_mut() = match self.clicks {
@@ -312,11 +312,7 @@ impl Scene for Demo {
             self.progress.set(p % 1.0);
         }
 
-        let mut msgs: Vec<Msg> = recv_msgs(app, &mut self.about).into_iter().collect();
-        msgs.extend(recv_msgs(app, &mut self.panel));
-        msgs.extend(recv_msgs(app, &mut self.hud));
-
-        for msg in msgs {
+        for msg in self.ui.update(app) {
             if let SceneCommand::Pop(n) = self.handle(msg) {
                 return SceneCommand::Pop(n);
             }
@@ -326,8 +322,6 @@ impl Scene for Demo {
 
     fn render(&mut self, app: &App) {
         app.renderer.clear(vec4(0.07, 0.08, 0.1, 1.0));
-        self.panel.render(app);
-        self.hud.render(app);
-        self.about.render(app);
+        self.ui.render(app);
     }
 }

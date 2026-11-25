@@ -56,49 +56,55 @@ impl Rule {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Rule {
+    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
+
     fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     fn render(&self, app: &App) {
         app.renderer.fill_rect(self.rect, self.color);
     }
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         self.rect.size
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.rect.pos = pos;
+    fn place(&mut self, area: Rectangle) {
+        self.rect.pos = area.pos;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::test_util::place_at;
     use nalgebra_glm::vec4;
 
     #[test]
     fn a_new_rule_is_one_pixel_thick_in_the_default_border_color() {
         let rule = Rule::horizontal(80.0);
-        assert_eq!(Widget::<u32>::size(&rule), vec2(80.0, 1.0));
+        assert_eq!(Widget::<u32>::measure(&rule), vec2(80.0, 1.0));
         assert_eq!(rule.color, STYLE.border);
-        assert_eq!(Widget::<u32>::size(&Rule::vertical(40.0)), vec2(1.0, 40.0));
+        assert_eq!(
+            Widget::<u32>::measure(&Rule::vertical(40.0)),
+            vec2(1.0, 40.0)
+        );
     }
 
     #[test]
     fn a_horizontal_rule_is_as_wide_as_asked_and_as_tall_as_its_thickness() {
         let mut rule = Rule::horizontal(80.0).thickness(2.0);
-        Widget::<u32>::layout(&mut rule, vec2(5.0, 6.0));
+        place_at(&mut rule, vec2(5.0, 6.0));
         assert_eq!(rule.rect, Rectangle::new(5.0, 6.0, 80.0, 2.0));
-        assert_eq!(Widget::<u32>::size(&rule), vec2(80.0, 2.0));
+        assert_eq!(Widget::<u32>::measure(&rule), vec2(80.0, 2.0));
     }
 
     #[test]
     fn a_vertical_rule_is_as_tall_as_asked_and_as_wide_as_its_thickness() {
         let red = vec4(1.0, 0.0, 0.0, 1.0);
         let mut rule = Rule::vertical(40.0).thickness(3.0).color(red);
-        Widget::<u32>::layout(&mut rule, vec2(5.0, 6.0));
+        place_at(&mut rule, vec2(5.0, 6.0));
         assert_eq!(rule.rect, Rectangle::new(5.0, 6.0, 3.0, 40.0));
-        assert_eq!(Widget::<u32>::size(&rule), vec2(3.0, 40.0));
+        assert_eq!(Widget::<u32>::measure(&rule), vec2(3.0, 40.0));
         assert_eq!(rule.color, red);
     }
 }

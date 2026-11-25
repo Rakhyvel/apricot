@@ -59,6 +59,8 @@ impl Shape {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Shape {
+    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
+
     fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     fn render(&self, app: &App) {
@@ -73,12 +75,12 @@ impl<Msg: Clone + 'static> Widget<Msg> for Shape {
         }
     }
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         self.rect.size
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.rect.pos = pos;
+    fn place(&mut self, area: Rectangle) {
+        self.rect.pos = area.pos;
     }
 }
 
@@ -86,14 +88,15 @@ impl<Msg: Clone + 'static> Widget<Msg> for Shape {
 mod tests {
     use super::*;
     use crate::registry::Handle;
+    use crate::ui::test_util::place_at;
     use nalgebra_glm::{vec2, vec4};
 
     #[test]
     fn it_is_drawn_around_the_middle_of_its_box() {
         let mut s = Shape::poly(vec2(40.0, 20.0), 6, vec4(1.0, 1.0, 1.0, 1.0)).radius(8.0);
-        Widget::<u32>::layout(&mut s, vec2(100.0, 50.0));
+        place_at(&mut s, vec2(100.0, 50.0));
         assert_eq!(s.center(), vec2(120.0, 60.0));
-        assert_eq!(Widget::<u32>::size(&s), vec2(40.0, 20.0));
+        assert_eq!(Widget::<u32>::measure(&s), vec2(40.0, 20.0));
         assert_eq!(s.outline, Outline::Poly(6));
         assert_eq!(s.radius, 8.0);
     }

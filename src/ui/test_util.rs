@@ -22,6 +22,7 @@ use crate::{
 pub(crate) struct Stub {
     size: Vec2,
     pos: Rc<Cell<Vec2>>,
+    source: Option<Rc<Cell<Vec2>>>,
 }
 
 impl Stub {
@@ -31,9 +32,17 @@ impl Stub {
             Self {
                 size: vec2(w, h),
                 pos: pos.clone(),
+                source: None,
             },
             pos,
         )
+    }
+
+    pub(crate) fn following(size: &Rc<Cell<Vec2>>) -> (Self, Rc<Cell<Vec2>>) {
+        let (mut stub, pos) = Self::new(0.0, 0.0);
+        stub.size = size.get();
+        stub.source = Some(size.clone());
+        (stub, pos)
     }
 
     pub(crate) fn boxed<Msg: Clone + 'static>(
@@ -46,16 +55,22 @@ impl Stub {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Stub {
-    fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
+    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
+
+    fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
+        if let Some(source) = &self.source {
+            self.size = source.get();
+        }
+    }
 
     fn render(&self, _app: &App) {}
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         self.size
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.pos.set(pos);
+    fn place(&mut self, area: Rectangle) {
+        self.pos.set(area.pos);
     }
 }
 
@@ -99,11 +114,11 @@ impl<Msg: Clone + 'static> Widget<Msg> for Probe {
 
     fn render(&self, _app: &App) {}
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         self.area.size
     }
 
-    fn layout(&mut self, _pos: Vec2) {}
+    fn place(&mut self, _area: Rectangle) {}
 }
 
 pub(crate) fn log() -> Log {
@@ -164,6 +179,11 @@ pub(crate) fn pointer(input: &Input) -> Pointer<'_> {
 
 pub(crate) fn cx(input: &Input) -> UpdateCx<'_> {
     UpdateCx::headless(input, vec2(800.0, 600.0))
+}
+
+pub(crate) fn place_at(widget: &mut dyn Widget<u32>, pos: Vec2) {
+    let size = widget.measure();
+    widget.place(Rectangle { pos, size });
 }
 
 pub(crate) fn msgs<Msg>(q: MsgQueue<Msg>) -> Vec<Msg> {

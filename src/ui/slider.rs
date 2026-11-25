@@ -70,6 +70,8 @@ fn looks(style: &Style) -> (Look, Look) {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Slider<Msg> {
+    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
+
     fn update(&mut self, cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
         self.handle(cx.pointer());
     }
@@ -87,18 +89,19 @@ impl<Msg: Clone + 'static> Widget<Msg> for Slider<Msg> {
         );
     }
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         self.rect.size
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.rect.pos = pos
+    fn place(&mut self, area: Rectangle) {
+        self.rect.pos = area.pos;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::test_util::place_at;
     use crate::{
         input::{
             test_events::{motion, mouse_down, mouse_up, run_tick},
@@ -112,7 +115,7 @@ mod tests {
     fn slider() -> (Slider<u32>, Rc<Cell<f32>>) {
         let value = Rc::new(Cell::new(0.5));
         let mut s = Slider::new(vec2(200.0, 20.0), value.clone());
-        Widget::<u32>::layout(&mut s, vec2(100.0, 0.0));
+        place_at(&mut s, vec2(100.0, 0.0));
         (s, value)
     }
 
@@ -124,7 +127,7 @@ mod tests {
     #[test]
     fn it_is_the_size_it_was_made_with_wherever_it_goes() {
         let (s, _) = slider();
-        assert_eq!(Widget::<u32>::size(&s), vec2(200.0, 20.0));
+        assert_eq!(Widget::<u32>::measure(&s), vec2(200.0, 20.0));
         assert_eq!(s.rect.pos, vec2(100.0, 0.0));
     }
 

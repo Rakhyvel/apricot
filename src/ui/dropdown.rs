@@ -216,19 +216,20 @@ impl<Msg: Clone + 'static> Widget<Msg> for Dropdown<Msg> {
         });
     }
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         // Only report header height to layout, dropdown overlaps when open
         self.rect.size
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.rect.pos = pos;
+    fn place(&mut self, area: Rectangle) {
+        self.rect.pos = area.pos;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::test_util::place_at;
     use crate::{
         registry::Handle,
         render::text::{test_font, test_font_with_height},
@@ -250,7 +251,7 @@ mod tests {
             Handle::for_tests(1),
             &font,
         );
-        d.layout(vec2(0.0, 0.0));
+        place_at(&mut d, vec2(0.0, 0.0));
         d
     }
 
@@ -279,13 +280,13 @@ mod tests {
     #[test]
     fn it_only_reports_the_header_to_layout() {
         let d = dropdown();
-        assert_eq!(Widget::<u32>::size(&d), vec2(100.0, ROW));
+        assert_eq!(Widget::<u32>::measure(&d), vec2(100.0, ROW));
     }
 
     #[test]
     fn options_stack_under_the_header() {
         let mut d = dropdown();
-        d.layout(vec2(5.0, 50.0));
+        place_at(&mut d, vec2(5.0, 50.0));
         assert_eq!(d.option_rect(0), Rectangle::new(5.0, 86.0, 100.0, ROW));
         assert_eq!(d.option_rect(2), Rectangle::new(5.0, 158.0, 100.0, ROW));
         assert_eq!(d.menu_rect(), Rectangle::new(5.0, 86.0, 100.0, ROW * 3.0));
@@ -294,7 +295,7 @@ mod tests {
     #[test]
     fn the_arrow_sits_in_a_square_at_the_right_end_of_the_header() {
         let mut d = dropdown();
-        d.layout(vec2(5.0, 50.0));
+        place_at(&mut d, vec2(5.0, 50.0));
         assert_eq!(d.arrow_rect(), Rectangle::new(69.0, 50.0, ROW, ROW));
     }
 

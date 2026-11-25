@@ -50,6 +50,8 @@ impl Label {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Label {
+    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
+
     fn update(&mut self, cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
         if let Some(renderer) = cx.renderer() {
             self.sync_and_refit(&renderer.get_font_from_id(self.font_id));
@@ -63,12 +65,12 @@ impl<Msg: Clone + 'static> Widget<Msg> for Label {
         });
     }
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         self.rect.size
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.rect.pos = pos
+    fn place(&mut self, area: Rectangle) {
+        self.rect.pos = area.pos;
     }
 }
 
@@ -80,6 +82,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::ui::test_util::place_at;
     use crate::{registry::Handle, render::text::test_font};
     use nalgebra_glm::{vec2, vec4};
 
@@ -100,8 +103,8 @@ mod tests {
 
     #[test]
     fn a_new_label_takes_up_room_for_its_text() {
-        assert_eq!(Widget::<u32>::size(&label("abc")), vec2(30.0, 16.0));
-        assert_eq!(Widget::<u32>::size(&label("a\nbc")), vec2(20.0, 36.0));
+        assert_eq!(Widget::<u32>::measure(&label("abc")), vec2(30.0, 16.0));
+        assert_eq!(Widget::<u32>::measure(&label("a\nbc")), vec2(20.0, 36.0));
     }
 
     #[test]
@@ -114,13 +117,13 @@ mod tests {
         let src = Rc::new(RefCell::new("ab".to_string()));
         let mut l = label(src.clone());
         assert_eq!(l.text.as_str(), "ab");
-        assert_eq!(Widget::<u32>::size(&l), vec2(20.0, 16.0));
+        assert_eq!(Widget::<u32>::measure(&l), vec2(20.0, 16.0));
         *src.borrow_mut() = "abcd".into();
         l.sync_and_refit(&font());
         assert_eq!(l.text.as_str(), "abcd");
-        assert_eq!(Widget::<u32>::size(&l), vec2(40.0, 16.0));
+        assert_eq!(Widget::<u32>::measure(&l), vec2(40.0, 16.0));
         l.sync_and_refit(&font());
-        assert_eq!(Widget::<u32>::size(&l), vec2(40.0, 16.0));
+        assert_eq!(Widget::<u32>::measure(&l), vec2(40.0, 16.0));
     }
 
     #[test]
@@ -133,9 +136,9 @@ mod tests {
     }
 
     #[test]
-    fn layout_moves_it() {
+    fn placing_moves_it() {
         let mut l = label("x");
-        Widget::<u32>::layout(&mut l, vec2(3.0, 4.0));
+        place_at(&mut l, vec2(3.0, 4.0));
         assert_eq!(l.rect.pos, vec2(3.0, 4.0));
         assert_eq!(l.rect.size, vec2(10.0, 16.0));
     }

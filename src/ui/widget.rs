@@ -12,8 +12,8 @@ use crate::{
 
 pub trait Widget<Msg: Clone + 'static> {
     /// Runs before update(). Overlay widgets (e.g. open dropdowns) use this to claim clicks
-    /// before siblings process them. Default is a no-op.
-    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
+    /// before siblings process them.
+    fn overlay_update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>);
 
     /// Updates the Widget's internal state, and collects any messages into the queue
     fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>);
@@ -22,10 +22,9 @@ pub trait Widget<Msg: Clone + 'static> {
     fn render(&self, app: &App);
 
     /// Returns the on-screen size of the widget
-    fn size(&self) -> Vec2;
+    fn measure(&self) -> Vec2;
 
-    /// Updates the position of the widget relative to its parent
-    fn layout(&mut self, pos: Vec2);
+    fn place(&mut self, area: Rectangle);
 }
 
 impl<Msg: Clone + 'static, W: Widget<Msg> + ?Sized> Widget<Msg> for Box<W> {
@@ -41,12 +40,12 @@ impl<Msg: Clone + 'static, W: Widget<Msg> + ?Sized> Widget<Msg> for Box<W> {
         self.as_ref().render(app);
     }
 
-    fn size(&self) -> Vec2 {
-        self.as_ref().size()
+    fn measure(&self) -> Vec2 {
+        self.as_ref().measure()
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.as_mut().layout(pos);
+    fn place(&mut self, area: Rectangle) {
+        self.as_mut().place(area);
     }
 }
 
@@ -98,14 +97,34 @@ pub fn recv_msgs<Msg: Clone + 'static>(app: &App, widget: &mut impl Widget<Msg>)
     dispatch(&UpdateCx::new(app), widget)
 }
 
+pub fn layout<Msg: Clone + 'static>(app: &App, widget: &mut impl Widget<Msg>) {
+    place_in(window_size(app), widget);
+}
+
 pub(crate) fn dispatch<Msg: Clone + 'static>(
     cx: &UpdateCx,
     widget: &mut impl Widget<Msg>,
 ) -> MsgQueue<Msg> {
     let mut msgq = MsgQueue::new();
-    widget.overlay_update(cx, &mut msgq);
-    widget.update(cx, &mut msgq);
+    handle(cx, widget, &mut msgq);
+    place_in(cx.window, widget);
     msgq
+}
+
+pub(crate) fn handle<Msg: Clone + 'static>(
+    cx: &UpdateCx,
+    widget: &mut impl Widget<Msg>,
+    msgq: &mut MsgQueue<Msg>,
+) {
+    widget.overlay_update(cx, msgq);
+    widget.update(cx, msgq);
+}
+
+pub(crate) fn place_in<Msg: Clone + 'static>(window: Vec2, widget: &mut impl Widget<Msg>) {
+    widget.place(Rectangle {
+        pos: Vec2::zeros(),
+        size: window,
+    });
 }
 
 pub(crate) fn window_size(app: &App) -> Vec2 {
@@ -164,16 +183,44 @@ impl<Msg> IntoIterator for MsgQueue<Msg> {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
     use super::*;
-    use crate::ui::test_util::Stub;
+    use crate::ui::{
+        test_util::{click_at, cx, Stub},
+        Anchor, AnchorPoint, Container,
+    };
 
     #[test]
-    fn a_boxed_widget_passes_layout_and_size_through() {
+    fn a_root_container_moves_its_children_when_one_of_them_grows_during_update() {
+        let size = Rc::new(Cell::new(vec2(40.0, 10.0)));
+        let (grower, _) = Stub::following(&size);
+        let (stub, pos) = Stub::new(10.0, 10.0);
+        let mut c: Container<u32> = crate::container![grower, stub];
+        let input = click_at(500.0, 500.0);
+        dispatch(&cx(&input), &mut c);
+        assert_eq!(pos.get(), vec2(8.0, 26.0));
+        size.set(vec2(40.0, 30.0));
+        dispatch(&cx(&input), &mut c);
+        assert_eq!(pos.get(), vec2(8.0, 46.0));
+    }
+
+    #[test]
+    fn a_boxed_widget_passes_measure_and_place_through() {
         let (stub, pos) = Stub::new(30.0, 10.0);
         let mut boxed: Box<dyn Widget<u32>> = Box::new(stub);
-        boxed.layout(vec2(4.0, 5.0));
+        boxed.place(Rectangle::new(4.0, 5.0, 1.0, 1.0));
         assert_eq!(pos.get(), vec2(4.0, 5.0));
-        assert_eq!(Widget::<u32>::size(&boxed), vec2(30.0, 10.0));
+        assert_eq!(Widget::<u32>::measure(&boxed), vec2(30.0, 10.0));
+    }
+
+    #[test]
+    fn a_root_is_given_the_whole_window() {
+        let (stub, pos) = Stub::new(10.0, 10.0);
+        let mut anchor = Anchor::<u32>::new(stub, AnchorPoint::BottomRight);
+        let input = click_at(0.0, 0.0);
+        dispatch(&cx(&input), &mut anchor);
+        assert_eq!(pos.get(), vec2(790.0, 590.0));
     }
 
     #[test]

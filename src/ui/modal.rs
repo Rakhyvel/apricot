@@ -4,32 +4,29 @@ use crate::{
     app::App,
     geometry::rectangle::Rectangle,
     ui::{
-        anchor::AnchorPoint,
+        anchor::{Anchor, AnchorPoint},
+        bind::Bound,
         widget::{window_size, MsgQueue, UpdateCx, Widget},
     },
 };
 
 pub struct Modal<Msg> {
-    rect: Rectangle,
-    child: Box<dyn Widget<Msg>>,
-    shown: bool,
+    anchor: Anchor<Msg>,
+    shown: Bound<bool>,
     backdrop: Option<Vec4>,
 }
 
 impl<Msg: Clone + 'static> Modal<Msg> {
     pub fn new(child: impl Widget<Msg> + 'static) -> Self {
-        let mut retval = Self {
-            rect: Rectangle::default(),
-            child: Box::new(child),
-            shown: false,
+        Self {
+            anchor: Anchor::new(child, AnchorPoint::Center),
+            shown: Bound::Fixed(false),
             backdrop: None,
-        };
-        retval.layout(retval.rect.pos);
-        retval
+        }
     }
 
-    pub fn shown(mut self, shown: bool) -> Self {
-        self.shown = shown;
+    pub fn shown(mut self, shown: impl Into<Bound<bool>>) -> Self {
+        self.shown = shown.into();
         self
     }
 
@@ -39,43 +36,33 @@ impl<Msg: Clone + 'static> Modal<Msg> {
     }
 
     pub fn set_shown(&mut self, shown: bool) {
-        self.shown = shown
+        self.shown.set(shown)
     }
 
     pub fn is_shown(&self) -> bool {
-        self.shown
-    }
-
-    /// Force layout to the correct centered position immediately, without waiting for the next update().
-    /// Call this after constructing or rebuilding a Modal so the first render is in the right place.
-    pub fn reposition(&mut self, app: &App) {
-        self.place(window_size(app));
-    }
-
-    fn place(&mut self, window: Vec2) {
-        self.rect.pos = AnchorPoint::Center.place(window, self.child.size(), Vec2::zeros());
-        self.child.layout(self.rect.pos);
-        self.rect.size = self.child.size();
+        self.shown.get()
     }
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Modal<Msg> {
     fn overlay_update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
-        if !self.shown {
+        if self.is_shown() {
+            self.anchor.overlay_update(cx, msgq);
+        }
+    }
+
+    fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
+        if !self.is_shown() {
             return;
         }
-        self.place(cx.window);
-        self.child.overlay_update(cx, msgq);
-        self.child.update(cx, msgq);
+        self.anchor.update(cx, msgq);
         cx.input.consume_click();
         cx.input.consume_wheel();
         cx.input.capture_pointer();
     }
 
-    fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
-
     fn render(&self, app: &App) {
-        if !self.shown {
+        if !self.is_shown() {
             return;
         }
         if let Some(color) = self.backdrop {
@@ -85,16 +72,15 @@ impl<Msg: Clone + 'static> Widget<Msg> for Modal<Msg> {
             };
             app.renderer.fill_rect(window, color);
         }
-        self.child.render(app);
+        self.anchor.render(app);
     }
 
-    fn size(&self) -> Vec2 {
-        self.rect.size
+    fn measure(&self) -> Vec2 {
+        self.anchor.measure()
     }
 
-    fn layout(&mut self, _pos: Vec2) {
-        self.child.layout(self.rect.pos);
-        self.rect.size = self.child.size();
+    fn place(&mut self, area: Rectangle) {
+        self.anchor.place(area);
     }
 }
 
@@ -103,9 +89,10 @@ mod tests {
     use super::*;
     use crate::ui::{
         test_util::{click_and_wheel_at, cx, log, taken, Probe, Stub},
-        widget::dispatch,
+        widget::{dispatch, place_in},
     };
     use nalgebra_glm::vec2;
+    use std::{cell::Cell, rc::Rc};
 
     const EVERYWHERE: Rectangle = Rectangle {
         pos: Vec2::new(0.0, 0.0),
@@ -143,7 +130,6 @@ mod tests {
         assert!(input.is_click_consumed());
         assert!(input.is_wheel_consumed());
         assert!(input.is_pointer_captured());
-        assert_eq!(modal.rect.pos, vec2(300.0, 250.0));
     }
 
     #[test]
@@ -170,21 +156,22 @@ mod tests {
     }
 
     #[test]
-    fn placing_centers_the_child_in_the_window() {
-        let (stub, pos) = Stub::new(200.0, 100.0);
-        let mut m = Modal::<u32>::new(stub).shown(true);
-        m.place(vec2(800.0, 600.0));
-        assert_eq!(pos.get(), vec2(300.0, 250.0));
-        assert_eq!(m.rect, Rectangle::new(300.0, 250.0, 200.0, 100.0));
+    fn a_bound_shown_follows_its_source_both_ways() {
+        let (stub, _) = Stub::new(10.0, 10.0);
+        let src = Rc::new(Cell::new(false));
+        let mut m = Modal::<u32>::new(stub).shown(src.clone());
+        src.set(true);
+        assert!(m.is_shown());
+        m.set_shown(false);
+        assert!(!src.get());
     }
 
     #[test]
-    fn a_parent_laying_it_out_does_not_move_it_off_center() {
+    fn it_centers_its_child_in_the_window_even_while_hidden() {
         let (stub, pos) = Stub::new(200.0, 100.0);
         let mut m = Modal::<u32>::new(stub);
-        m.place(vec2(800.0, 600.0));
-        m.layout(vec2(1.0, 1.0));
+        place_in(vec2(800.0, 600.0), &mut m);
         assert_eq!(pos.get(), vec2(300.0, 250.0));
-        assert_eq!(Widget::<u32>::size(&m), vec2(200.0, 100.0));
+        assert_eq!(Widget::<u32>::measure(&m), vec2(200.0, 100.0));
     }
 }

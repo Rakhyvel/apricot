@@ -20,7 +20,7 @@ pub struct ScrollContainer<Msg> {
 
 impl<Msg: Clone + 'static> ScrollContainer<Msg> {
     pub fn new(size: Vec2, child: impl Widget<Msg> + 'static) -> Self {
-        let mut retval = Self {
+        Self {
             rect: Rectangle {
                 pos: Vec2::zeros(),
                 size,
@@ -28,9 +28,7 @@ impl<Msg: Clone + 'static> ScrollContainer<Msg> {
             child: Box::new(child),
             offset: Vec2::zeros(),
             content_size: Vec2::zeros(),
-        };
-        retval.layout(retval.rect.pos);
-        retval
+        }
     }
 
     fn max_offset(&self) -> f32 {
@@ -39,7 +37,7 @@ impl<Msg: Clone + 'static> ScrollContainer<Msg> {
 
     fn scroll_by(&mut self, notches: f32) {
         self.offset.y -= SCROLL_SENSITIVITY * notches;
-        self.layout(self.rect.pos);
+        self.place(self.rect);
     }
 
     fn handle_wheel(&mut self, pointer: Pointer) {
@@ -72,16 +70,18 @@ impl<Msg: Clone + 'static> Widget<Msg> for ScrollContainer<Msg> {
         app.renderer.pop_clip();
     }
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         self.rect.size
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.rect.pos = pos;
-        self.content_size = self.child.size();
+    fn place(&mut self, area: Rectangle) {
+        self.rect.pos = area.pos;
+        self.content_size = self.child.measure();
         self.offset.y = self.offset.y.clamp(0.0, self.max_offset());
-        self.child.layout(pos - self.offset);
-        self.content_size = self.child.size();
+        self.child.place(Rectangle {
+            pos: area.pos - self.offset,
+            size: self.content_size,
+        });
     }
 }
 
@@ -89,7 +89,7 @@ impl<Msg: Clone + 'static> Widget<Msg> for ScrollContainer<Msg> {
 mod tests {
     use super::*;
     use crate::ui::{
-        test_util::{click_at, cx, log, taken, wheel_at, Probe, Stub},
+        test_util::{click_at, cx, log, place_at, taken, wheel_at, Probe, Stub},
         widget::dispatch,
     };
     use nalgebra_glm::vec2;
@@ -123,7 +123,7 @@ mod tests {
     fn an_inner_scroller_gets_the_wheel_before_the_outer_one() {
         let (inner, _) = scroller(300.0);
         let mut outer = ScrollContainer::<u32>::new(vec2(100.0, 100.0), inner);
-        outer.layout(vec2(10.0, 20.0));
+        place_at(&mut outer, vec2(10.0, 20.0));
         assert!(wheeled(&mut outer, 50.0, 50.0, false));
         assert_eq!(outer.offset.y, 0.0);
     }
@@ -136,7 +136,7 @@ mod tests {
             Probe::new("out", Rectangle::new(10.0, 200.0, 50.0, 50.0), &log),
         ];
         let mut s = ScrollContainer::new(vec2(100.0, 100.0), probes);
-        s.layout(vec2(10.0, 20.0));
+        place_at(&mut s, vec2(10.0, 20.0));
         for (x, y) in [(20.0, 30.0), (20.0, 210.0)] {
             dispatch(&cx(&click_at(x, y)), &mut s);
         }
@@ -150,7 +150,7 @@ mod tests {
     fn scroller(content_height: f32) -> (ScrollContainer<u32>, std::rc::Rc<std::cell::Cell<Vec2>>) {
         let (stub, pos) = Stub::new(50.0, content_height);
         let mut s = ScrollContainer::new(vec2(100.0, 100.0), stub);
-        s.layout(vec2(10.0, 20.0));
+        place_at(&mut s, vec2(10.0, 20.0));
         (s, pos)
     }
 
@@ -159,7 +159,7 @@ mod tests {
         let (s, pos) = scroller(300.0);
         assert_eq!(s.offset, Vec2::zeros());
         assert_eq!(pos.get(), vec2(10.0, 20.0));
-        assert_eq!(Widget::<u32>::size(&s), vec2(100.0, 100.0));
+        assert_eq!(Widget::<u32>::measure(&s), vec2(100.0, 100.0));
     }
 
     #[test]

@@ -130,6 +130,8 @@ fn looks(style: &Style) -> (Look, Look, Vec4) {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Toggle<Msg> {
+    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
+
     fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
         self.press.handle(&self.rect, cx.pointer(), msgq);
     }
@@ -148,18 +150,19 @@ impl<Msg: Clone + 'static> Widget<Msg> for Toggle<Msg> {
         r.fill_rect(self.knob_rect(), text_color);
     }
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         self.rect.size
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.rect.pos = pos;
+    fn place(&mut self, area: Rectangle) {
+        self.rect.pos = area.pos;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::test_util::place_at;
     use crate::{
         registry::Handle,
         render::text::test_font,
@@ -178,7 +181,7 @@ mod tests {
     fn toggle() -> (Toggle<u32>, Rc<Cell<bool>>) {
         let state = Rc::new(Cell::new(false));
         let mut t = measured("Sound", state.clone()).on_toggle(1);
-        t.layout(vec2(10.0, 10.0));
+        place_at(&mut t, vec2(10.0, 10.0));
         (t, state)
     }
 
@@ -192,7 +195,7 @@ mod tests {
     #[test]
     fn a_new_toggle_takes_up_room_for_its_label_then_the_track() {
         let (t, _) = toggle();
-        assert_eq!(Widget::<u32>::size(&t), vec2(98.0, TRACK_H));
+        assert_eq!(Widget::<u32>::measure(&t), vec2(98.0, TRACK_H));
         assert_eq!(t.track_rect(), Rectangle::new(68.0, 10.0, TRACK_W, TRACK_H));
         assert_eq!(t.font_id, Handle::for_tests(1));
     }
@@ -201,14 +204,14 @@ mod tests {
     fn a_label_taller_than_the_track_centers_the_track_beside_it() {
         let (mut t, _) = toggle();
         t.fit(vec2(52.0, 30.0));
-        assert_eq!(Widget::<u32>::size(&t), vec2(100.0, 30.0));
+        assert_eq!(Widget::<u32>::measure(&t), vec2(100.0, 30.0));
         assert_eq!(t.track_rect(), Rectangle::new(70.0, 16.0, TRACK_W, TRACK_H));
     }
 
     #[test]
     fn an_empty_label_is_just_the_track() {
         let t = measured("", Rc::new(Cell::new(false)));
-        assert_eq!(Widget::<u32>::size(&t), vec2(TRACK_W, TRACK_H));
+        assert_eq!(Widget::<u32>::measure(&t), vec2(TRACK_W, TRACK_H));
     }
 
     #[test]

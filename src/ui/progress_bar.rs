@@ -74,6 +74,8 @@ fn looks(style: &Style) -> (Look, Look) {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for ProgressBar {
+    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
+
     fn update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
 
     fn render(&self, app: &App) {
@@ -87,12 +89,12 @@ impl<Msg: Clone + 'static> Widget<Msg> for ProgressBar {
         self.filled.draw_box(r, filled);
     }
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         self.rect.size
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.rect.pos = pos
+    fn place(&mut self, area: Rectangle) {
+        self.rect.pos = area.pos;
     }
 }
 
@@ -101,11 +103,12 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use super::*;
+    use crate::ui::test_util::place_at;
     use nalgebra_glm::{vec2, vec4};
 
     fn bar(progress: f32) -> ProgressBar {
         let mut b = ProgressBar::new(vec2(200.0, 10.0)).progress(progress);
-        Widget::<u32>::layout(&mut b, vec2(5.0, 6.0));
+        place_at(&mut b, vec2(5.0, 6.0));
         b
     }
 
@@ -159,7 +162,7 @@ mod tests {
 
     #[test]
     fn it_is_the_size_it_was_made() {
-        assert_eq!(Widget::<u32>::size(&bar(0.5)), vec2(200.0, 10.0));
+        assert_eq!(Widget::<u32>::measure(&bar(0.5)), vec2(200.0, 10.0));
     }
 
     #[test]

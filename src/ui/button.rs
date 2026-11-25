@@ -171,6 +171,8 @@ impl<Msg> Button<Msg> {
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Button<Msg> {
+    fn overlay_update(&mut self, _cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {}
+
     fn update(&mut self, cx: &UpdateCx, msgq: &mut MsgQueue<Msg>) {
         self.press.handle(&self.rect, cx.pointer(), msgq);
     }
@@ -182,12 +184,12 @@ impl<Msg: Clone + 'static> Widget<Msg> for Button<Msg> {
         with_font(r, self.font, || self.content.draw(&self.rect, look.text, r));
     }
 
-    fn size(&self) -> Vec2 {
+    fn measure(&self) -> Vec2 {
         self.rect.size
     }
 
-    fn layout(&mut self, pos: Vec2) {
-        self.rect.pos = pos
+    fn place(&mut self, area: Rectangle) {
+        self.rect.pos = area.pos;
     }
 }
 
@@ -196,6 +198,7 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use super::*;
+    use crate::ui::test_util::place_at;
     use crate::{
         input::Input,
         ui::test_util::{click_at, hover_at, msgs, pointer},
@@ -203,7 +206,7 @@ mod tests {
 
     fn button() -> Button<u32> {
         let mut b = Button::text(vec2(100.0, 30.0), "Go").on_click(7);
-        b.layout(vec2(10.0, 10.0));
+        place_at(&mut b, vec2(10.0, 10.0));
         b
     }
 
@@ -337,10 +340,10 @@ mod tests {
     }
 
     #[test]
-    fn layout_moves_it_without_resizing_it() {
+    fn placing_moves_it_without_resizing_it() {
         let mut b = button();
-        b.layout(vec2(40.0, 2.0));
+        place_at(&mut b, vec2(40.0, 2.0));
         assert_eq!(b.rect, Rectangle::new(40.0, 2.0, 100.0, 30.0));
-        assert_eq!(Widget::<u32>::size(&b), vec2(100.0, 30.0));
+        assert_eq!(Widget::<u32>::measure(&b), vec2(100.0, 30.0));
     }
 }

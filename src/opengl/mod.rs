@@ -31,7 +31,12 @@ pub(crate) fn init(loader: impl FnMut(&'static str) -> *const std::ffi::c_void) 
 
 /// Draw to the `width` by `height` pixels in the corner of whatever's being drawn to
 pub(crate) fn set_viewport(width: i32, height: i32) {
-    unsafe { gl::Viewport(0, 0, width, height) };
+    set_viewport_at(0, 0, width, height);
+}
+
+/// Draw to the `width`x`height` pixels with the bottom left corner being at (`x`, `y`)
+pub(crate) fn set_viewport_at(x: i32, y: i32, width: i32, height: i32) {
+    unsafe { gl::Viewport(x, y, width, height) };
     check_gl();
 }
 

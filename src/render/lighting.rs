@@ -14,6 +14,9 @@ use crate::{
     render::RenderContext,
 };
 
+/// How many shadow map tiles fit alongside the atlas
+pub(crate) const ATLAS_TILES_PER_SIDE: u32 = 2;
+
 /// A light shining from far away in one direction, like the sun, with a shadow map
 pub struct DirectionalLight {
     /// Where the light comes from, and the box it fits around the camera's view for shadows
@@ -24,7 +27,7 @@ pub struct DirectionalLight {
 }
 
 impl DirectionalLight {
-    /// A light shining from `direction`, with a `shadow_map_size` by `shadow_map_size` shadow map
+    /// A light shining from `direction`, with `shadow_map_size`x`shadow_map_size` shadow maps
     pub fn new(direction: Vec3, shadow_map_size: u32) -> Result<Self, Error> {
         Ok(Self {
             frustum: LightFrustum::new(direction, shadow_map_size),
@@ -224,15 +227,17 @@ impl LightFrustum {
     }
 }
 
-/// The depth texture shadows get drawn into, and the framebuffer that draws into it
+/// The depth texture that shadows get drawn into
 pub(crate) struct ShadowMap {
     frame_buffer: Fbo,
     depth_map: Texture,
-    size: u32,
+    /// How many texels each tile in the map is
+    tile_size: u32,
 }
 
 impl ShadowMap {
-    fn new(size: u32) -> Result<Self, Error> {
+    fn new(tile_size: u32) -> Result<Self, Error> {
+        let size = tile_size * ATLAS_TILES_PER_SIDE;
         let mut depth_map = Texture::new();
         depth_map.load_depth_buffer(size, size);
         let frame_buffer = Fbo::new();
@@ -240,9 +245,21 @@ impl ShadowMap {
         Ok(Self {
             frame_buffer,
             depth_map,
-            size,
+            tile_size,
         })
     }
+
+    /// Make opengl into the `index`th tile of the shadow map
+    fn draw_into_tile(&self, index: u32) {
+        let (column, row) = tile_origin(index);
+        let size = self.tile_size as i32;
+        opengl::set_viewport_at(column as i32 * size, row as i32 * size, size, size);
+    }
+}
+
+/// Get the tile coords of the `index`th tile in the shadow map
+fn tile_origin(index: u32) -> (u32, u32) {
+    (index % ATLAS_TILES_PER_SIDE, index / ATLAS_TILES_PER_SIDE)
 }
 
 /// Passed to the closure in `RenderContext::shadow_pass`. Meshes drawn through it cast shadows.
@@ -281,6 +298,8 @@ impl RenderContext {
     /// Hand `program` the light that's on, and bind its shadow map
     pub(crate) fn upload_light(&self, program: ProgramId) {
         self.uniform(program, "u_shadow_map").set_i32(1);
+        self.uniform(program, "u_shadow_tiles")
+            .set_i32(ATLAS_TILES_PER_SIDE as i32);
 
         let current = self.lighting.current();
         self.uniform(program, "u_sun_dir")
@@ -315,13 +334,13 @@ impl RenderContext {
             .fit_to_camera(&self.camera(), self.aspect_ratio());
 
         light.map.frame_buffer.bind();
-        opengl::set_viewport(light.map.size as i32, light.map.size as i32);
         let before = DrawOptions {
             depth_bias: Some((1.0, 1.0)),
             ..Default::default()
         }
         .apply();
         opengl::clear_depth();
+        light.map.draw_into_tile(0);
 
         draw_casters(&ShadowPass {
             renderer: self,
@@ -599,5 +618,23 @@ mod tests {
         assert_eq!(*held, 7);
         drop(held);
         assert!(lighting.current().is_none());
+    }
+
+    #[test]
+    fn tiles_fill_the_atlas_left_to_right_then_bottom_to_top() {
+        assert_eq!(tile_origin(0), (0, 0));
+        assert_eq!(tile_origin(1), (1, 0));
+        assert_eq!(tile_origin(2), (0, 1));
+        assert_eq!(tile_origin(3), (1, 1));
+    }
+
+    #[test]
+    fn every_tile_has_its_own_spot_in_the_atlas() {
+        let count = ATLAS_TILES_PER_SIDE * ATLAS_TILES_PER_SIDE;
+        let spots: std::collections::HashSet<_> = (0..count).map(tile_origin).collect();
+        assert_eq!(spots.len(), count as usize);
+        assert!(spots
+            .iter()
+            .all(|&(c, r)| c < ATLAS_TILES_PER_SIDE && r < ATLAS_TILES_PER_SIDE));
     }
 }

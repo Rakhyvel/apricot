@@ -47,6 +47,10 @@ impl Font {
         self.table.height as f32
     }
 
+    pub fn line_skip(&self) -> f32 {
+        self.table.line_skip as f32
+    }
+
     /// Lays out `text` starting at the origin, calling `place` with where each glyph goes and the
     /// part of the font's image that holds it. Returns the size of the whole block of text
     pub(crate) fn layout(&self, text: &str, mut place: impl FnMut(Vec2, Rectangle)) -> Vec2 {

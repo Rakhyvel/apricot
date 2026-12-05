@@ -237,13 +237,13 @@ impl Demo {
     }
 
     fn build_about(&self, app: &App, font: FontId, title_font: FontId) -> Modal<Msg> {
-        // TODO: A paragraph formatter, I think I did one for delta-horizon
-        let body = "Hey I'm a modal! I take over the scene,\n\
-                    and block any clicks or hovers behind.\n\
-                    me.";
+        let body =
+            "Hey I'm a modal! I take over the scene and block any clicks or hovers behind me.";
         let content = container![
             Label::new("About", title_font, &app.renderer),
-            Label::new(body, font, &app.renderer).color(STYLE.text_secondary),
+            Label::new(body, font, &app.renderer)
+                .wrap(PANEL_W, &app.renderer)
+                .color(STYLE.text_secondary),
             Button::fit("Close", font, &app.renderer, vec2(16.0, 6.0))
                 .look(ButtonLook::accented(&STYLE))
                 .on_click(Msg::CloseAbout),

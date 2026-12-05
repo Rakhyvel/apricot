@@ -1,4 +1,6 @@
-use nalgebra_glm::{Vec2, Vec4};
+use std::ops::Range;
+
+use nalgebra_glm::{vec2, Vec2, Vec4};
 
 use crate::{
     app::App,
@@ -17,6 +19,11 @@ pub struct Label {
     text: BoundText,
     color: Bound<Vec4>,
     font_id: FontId,
+
+    // I don't like this much...
+    wrap_width: Option<f32>,
+    lines: Vec<Range<usize>>,
+    line_skip: f32, // [px]
 }
 
 impl Label {
@@ -26,7 +33,7 @@ impl Label {
     }
 
     fn measured(text: BoundText, font_id: FontId, font: &Font) -> Self {
-        Self {
+        let mut label = Self {
             rect: Rectangle {
                 pos: Vec2::zeros(),
                 size: font.measure(text.as_str()),
@@ -34,13 +41,68 @@ impl Label {
             text,
             color: Bound::Fixed(STYLE.text),
             font_id,
-        }
+            wrap_width: None,
+            lines: Vec::new(),
+            line_skip: font.line_skip(),
+        };
+        label.layout(|s| font.measure(s));
+        label
     }
 
     pub fn color(mut self, color: impl Into<Bound<Vec4>>) -> Self {
         self.color = color.into();
         self
     }
+
+    pub fn wrap(mut self, width: f32, renderer: &RenderContext) -> Self {
+        self.wrap_width = Some(width);
+        let font = renderer.get_font_from_id(self.font_id);
+        self.layout(|s| font.measure(s));
+        self
+    }
+
+    pub fn layout(&mut self, measure: impl Fn(&str) -> Vec2) {
+        let text = self.text.as_str();
+        let lines: Vec<&str> = match self.wrap_width {
+            Some(width) => wrap(text, width, |s| measure(s).x),
+            None => text.split('\n').collect(),
+        };
+        let width = lines.iter().map(|l| measure(l).x).fold(0.0, f32::max);
+        let last_height = measure(lines.last().unwrap_or(&"")).y;
+        self.rect.size = vec2(
+            width,
+            (lines.len().max(1) - 1) as f32 * self.line_skip + last_height,
+        );
+        self.lines = lines
+            .iter()
+            .map(|l| offset_in(text, l)..offset_in(text, l) + l.len())
+            .collect()
+    }
+}
+
+pub fn wrap<'a>(text: &'a str, max_w: f32, measure: impl Fn(&str) -> f32) -> Vec<&'a str> {
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line: Option<Range<usize>> = None;
+        for word in paragraph.split_whitespace() {
+            let start = offset_in(paragraph, word);
+            let end = start + word.len();
+            line = Some(match line {
+                Some(line) if measure(&paragraph[line.start..end]) > max_w => {
+                    lines.push(&paragraph[line]);
+                    start..end
+                }
+                Some(line) => line.start..end,
+                None => start..end,
+            });
+        }
+        lines.push(line.map_or(&paragraph[..0], |line| &paragraph[line])); // keeps blank lines
+    }
+    lines
+}
+
+fn offset_in(outer: &str, inner: &str) -> usize {
+    inner.as_ptr() as usize - outer.as_ptr() as usize
 }
 
 impl<Msg: Clone + 'static> Widget<Msg> for Label {
@@ -48,17 +110,18 @@ impl<Msg: Clone + 'static> Widget<Msg> for Label {
 
     fn update(&mut self, cx: &UpdateCx, _msgq: &mut MsgQueue<Msg>) {
         if self.text.refresh() {
-            self.rect.size = cx.measure_text(self.font_id, self.text.as_str());
+            let font = self.font_id;
+            self.layout(|s| cx.measure_text(font, s));
         }
     }
 
     fn render(&self, app: &App) {
-        app.renderer.draw_text_in(
-            self.font_id,
-            self.rect.pos,
-            self.text.as_str(),
-            self.color.get(),
-        );
+        let text = self.text.as_str();
+        for (i, line) in self.lines.iter().enumerate() {
+            let pos = self.rect.pos + vec2(0.0, i as f32 * self.line_skip);
+            app.renderer
+                .draw_text_in(self.font_id, pos, &text[line.clone()], self.color.get());
+        }
     }
 
     fn measure(&self) -> Vec2 {
@@ -171,5 +234,28 @@ mod tests {
         place_at(&mut l, vec2(3.0, 4.0));
         assert_eq!(l.rect.pos, vec2(3.0, 4.0));
         assert_eq!(l.rect.size, vec2(10.0, 16.0));
+    }
+
+    #[test]
+    fn wrapping_breaks_between_words_and_at_newlines() {
+        let chars = |s: &str| s.len() as f32;
+        assert_eq!(
+            wrap("the quick brown fox", 10.0, chars),
+            ["the quick", "brown fox"]
+        );
+        assert_eq!(wrap("a\n\nb c", 1.0, chars), ["a", "", "b", "c"]);
+        assert_eq!(wrap("enormousword x", 4.0, chars), ["enormousword", "x"]);
+    }
+
+    #[test]
+    fn a_wrapped_label_is_as_tall_as_its_lines_and_rewraps_when_its_text_changes() {
+        let src = Rc::new(RefCell::new("ab cd ef".to_string()));
+        let mut l = label(src.clone());
+        l.wrap_width = Some(50.0);
+        l.layout(|s| font().measure(s));
+        assert_eq!(Widget::<u32>::measure(&l), vec2(50.0, 36.0));
+        *src.borrow_mut() = "ab cd ef gh ij".into();
+        update(&mut l);
+        assert_eq!(Widget::<u32>::measure(&l), vec2(50.0, 56.0));
     }
 }

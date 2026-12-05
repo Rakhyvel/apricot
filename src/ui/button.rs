@@ -20,7 +20,7 @@ pub struct Button<Msg> {
     /// The text to be drawn for the button
     content: ButtonContent,
     font: Option<FontId>,
-    look: ButtonLook,
+    look: Bound<ButtonLook>,
     press: Press<Msg>,
 }
 
@@ -140,18 +140,13 @@ impl<Msg> Button<Msg> {
             },
             content,
             font: None,
-            look: ButtonLook::normal(&STYLE),
+            look: Bound::Fixed(ButtonLook::normal(&STYLE)),
             press: Press::new(),
         }
     }
 
     pub fn font(mut self, font: FontId) -> Self {
         self.font = Some(font);
-        self
-    }
-
-    pub fn look(mut self, look: ButtonLook) -> Self {
-        self.look = look;
         self
     }
 
@@ -165,13 +160,19 @@ impl<Msg> Button<Msg> {
         self
     }
 
+    pub fn look(mut self, look: impl Into<Bound<ButtonLook>>) -> Self {
+        self.look = look.into();
+        self
+    }
+
     fn current_look(&self) -> Look {
+        let look = self.look.get();
         if !self.press.active.get() {
-            self.look.inactive
+            look.inactive
         } else if self.press.hovered {
-            self.look.hovered
+            look.hovered
         } else {
-            self.look.normal
+            look.normal
         }
     }
 }
@@ -307,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_new_button_starts_from_the_default_style() {
-        assert_eq!(button().look, ButtonLook::normal(&STYLE));
+        assert_eq!(button().look, Bound::Fixed(ButtonLook::normal(&STYLE)));
     }
 
     #[test]

@@ -53,7 +53,7 @@ pub(super) enum DrawCommand {
         /// Half-size in pixels along the mesh's X and Y. For a polygon both are just its radius
         scale: Vec2,
         shape: PolygonShape,
-        rotation: f32,
+        rotation_rads: f32,
         color: Vec4,
     },
     DrawTexture {

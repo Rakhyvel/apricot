@@ -4,7 +4,7 @@ use crate::geometry::ray::{Ray, RayHit};
 
 use super::frustum::Frustum;
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct Sphere {
     pub center: nalgebra_glm::Vec3,
     pub radius: f32,

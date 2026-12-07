@@ -8,19 +8,24 @@ use nalgebra_glm::{vec3, vec4, Mat4, Vec3};
 use crate::{
     camera::{Camera, ViewProj},
     error::Error,
-    geometry::frustum::Frustum,
+    geometry::{frustum::Frustum, sphere::Sphere},
     opengl::{self, DrawOptions, Fbo, Texture},
-    render::assets::{MeshId, ProgramId},
-    render::RenderContext,
+    render::{
+        assets::{MeshId, ProgramId},
+        RenderContext,
+    },
 };
 
 /// How many shadow map tiles fit alongside the atlas
 pub(crate) const ATLAS_TILES_PER_SIDE: u32 = 2;
+pub const CASCADE_COUNT: usize = (ATLAS_TILES_PER_SIDE * ATLAS_TILES_PER_SIDE) as usize;
+const MIN_LIGHT_ELEVATION_SIN: f32 = 0.05;
+const MAX_CASTER_REACH: f32 = 100_000.0;
 
 /// A light shining from far away in one direction, like the sun, with a shadow map
 pub struct DirectionalLight {
-    /// Where the light comes from, and the box it fits around the camera's view for shadows
-    pub frustum: LightFrustum,
+    /// Where the light comes from, and the boxes fit around the camera's view for shadows
+    pub cascades: Cascades,
     map: Rc<ShadowMap>,
     /// Whether it's had a shadow pass yet
     has_shadows: bool,
@@ -30,23 +35,19 @@ impl DirectionalLight {
     /// A light shining from `direction`, with `shadow_map_size`x`shadow_map_size` shadow maps
     pub fn new(direction: Vec3, shadow_map_size: u32) -> Result<Self, Error> {
         Ok(Self {
-            frustum: LightFrustum::new(direction, shadow_map_size),
+            cascades: Cascades::new(direction, shadow_map_size),
             map: Rc::new(ShadowMap::new(shadow_map_size)?),
             has_shadows: false,
         })
     }
 
-    pub fn light_proj_view(&self) -> Mat4 {
-        self.frustum.view_proj.combined()
-    }
-
     /// What drawing needs to know about the light right now
     fn state(&self) -> LightState {
-        self.frustum.state(self.has_shadows)
+        self.cascades.state(self.has_shadows)
     }
 
     pub fn direction(&self) -> Vec3 {
-        self.frustum.direction()
+        self.cascades.direction()
     }
 }
 
@@ -54,9 +55,10 @@ impl DirectionalLight {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LightState {
     direction: Vec3,
-    proj_view: Mat4,
-    texel_size: f32,
+    proj_views: [Mat4; CASCADE_COUNT],
+    texel_sizes: [f32; CASCADE_COUNT],
     shadows: bool,
+    softness: f32,
 }
 
 /// Where the sun is when nothing has set a light, as a direction towards it
@@ -120,6 +122,8 @@ pub struct LightFrustum {
     pub shadow_distance: f32,
     /// How far past the camera's view, toward the light, things still cast shadows into it
     pub caster_distance: f32,
+    pub caster_height: Option<f32>,
+    pub floor_height: Option<f32>,
     /// How many texels across the shadow map is, so the box can move in whole texels
     map_size: u32,
     view_proj: ViewProj,
@@ -133,6 +137,8 @@ impl LightFrustum {
             direction: direction.normalize(),
             shadow_distance: 50.0,
             caster_distance: 100.0,
+            caster_height: None,
+            floor_height: None,
             map_size,
             view_proj: ViewProj {
                 view: Mat4::identity(),
@@ -163,17 +169,6 @@ impl LightFrustum {
         self.texel_size
     }
 
-    /// What drawing needs to know about the light as of the last fit. `shadows` says whether
-    /// there's a shadow map drawn to use
-    fn state(&self, shadows: bool) -> LightState {
-        LightState {
-            direction: self.direction,
-            proj_view: self.view_proj.combined(),
-            texel_size: self.texel_size,
-            shadows,
-        }
-    }
-
     /// Fit the box around everything `camera` can see on a screen with the given aspect ratio,
     /// out to `shadow_distance`
     pub fn fit_to_camera(&mut self, camera: &Camera, aspect: f32) {
@@ -194,8 +189,15 @@ impl LightFrustum {
             .map(|c| (c - center).norm())
             .fold(0.0, f32::max);
         let radius = (radius * 16.0).ceil() / 16.0; // prevent frame-to-frame camera float noise
+        self.fit_to_sphere(&Sphere::new(center, radius));
+    }
+
+    pub fn fit_to_sphere(&mut self, sphere: &Sphere) {
+        let center = sphere.center;
+        let radius = (sphere.radius * 16.0).ceil() / 16.0;
 
         let dir = self.direction;
+
         // look_at breaks if `up` is parallel to the view direction
         let up = if dir.y.abs() > 0.99 {
             vec3(0.0, 0.0, 1.0)
@@ -212,17 +214,20 @@ impl LightFrustum {
         c.y = (c.y / texel).floor() * texel;
         let center = (nalgebra_glm::inverse(&light_rot) * vec4(c.x, c.y, c.z, 1.0)).xyz();
 
+        let reach = match self.caster_height {
+            Some(top) => caster_reach(top, center.y, radius, dir.y).max(self.caster_distance),
+            None => self.caster_distance,
+        };
+
+        let depth = match self.floor_height {
+            Some(floor) => receiver_reach(floor, center.y, radius, dir.y),
+            None => radius,
+        };
+
         let eye = center + dir * radius;
         self.view_proj = ViewProj {
             view: nalgebra_glm::look_at(&eye, &center, &up),
-            proj: nalgebra_glm::ortho(
-                -radius,
-                radius,
-                -radius,
-                radius,
-                -self.caster_distance,
-                2.0 * radius,
-            ),
+            proj: nalgebra_glm::ortho(-radius, radius, -radius, radius, -reach, radius + depth),
         };
     }
 }
@@ -262,11 +267,112 @@ fn tile_origin(index: u32) -> (u32, u32) {
     (index % ATLAS_TILES_PER_SIDE, index / ATLAS_TILES_PER_SIDE)
 }
 
+#[derive(Debug, Clone)]
+pub struct Cascades {
+    /// How far the camera shadows reach
+    pub shadow_distance: f32,
+    pub caster_distance: f32,
+    pub caster_height: Option<f32>,
+    pub split_lambda: f32,
+    pub focus: Option<Sphere>,
+    pub focus_floor: Option<f32>,
+    pub softness: f32,
+    frustums: [LightFrustum; CASCADE_COUNT],
+}
+
+impl Cascades {
+    pub fn new(direction: Vec3, map_size: u32) -> Self {
+        Self {
+            shadow_distance: 50.0,
+            caster_distance: 100.0,
+            caster_height: None,
+            split_lambda: 0.75,
+            focus: None,
+            focus_floor: None,
+            softness: 0.05,
+            frustums: std::array::from_fn(|_| LightFrustum::new(direction, map_size)),
+        }
+    }
+
+    pub fn direction(&self) -> Vec3 {
+        self.frustums[0].direction()
+    }
+
+    pub fn set_direction(&mut self, direction: Vec3) {
+        for frustum in &mut self.frustums {
+            frustum.set_direction(direction);
+        }
+    }
+
+    pub fn frustums(&self) -> &[LightFrustum] {
+        &self.frustums
+    }
+
+    fn state(&self, shadows: bool) -> LightState {
+        LightState {
+            direction: self.direction(),
+            proj_views: self.frustums.each_ref().map(|f| f.view_proj().combined()),
+            texel_sizes: self.frustums.each_ref().map(|f| f.texel_size()),
+            shadows,
+            softness: self.softness,
+        }
+    }
+
+    pub fn fit_to_camera(&mut self, camera: &Camera, aspect: f32) {
+        for frustum in &mut self.frustums {
+            frustum.caster_distance = self.caster_distance;
+            frustum.caster_height = self.caster_height;
+        }
+
+        let slices = match &self.focus {
+            Some(sphere) => {
+                self.frustums[0].floor_height = self.focus_floor;
+                self.frustums[0].fit_to_sphere(sphere);
+                &mut self.frustums[1..]
+            }
+            None => &mut self.frustums[..],
+        };
+
+        let near = camera.projection_kind.near();
+        let far = self.shadow_distance.min(camera.projection_kind.far());
+        let splits = cascade_splits(near, far, self.split_lambda, slices.len());
+        let mut start = near;
+        for (frustum, end) in slices.iter_mut().zip(splits) {
+            frustum.fit_to_slice(camera, aspect, start, end);
+            start = end
+        }
+    }
+}
+
+fn cascade_splits(near: f32, far: f32, lambda: f32, count: usize) -> Vec<f32> {
+    (1..=count)
+        .map(|i| {
+            let t = i as f32 / count as f32;
+            let even = near + (far - near) * t;
+            let log = near * (far / near).powf(t);
+            even + (log - even) * lambda
+        })
+        .collect()
+}
+
+fn caster_reach(top: f32, center_y: f32, radius: f32, light_up: f32) -> f32 {
+    let up = light_up.max(MIN_LIGHT_ELEVATION_SIN);
+    let lowest_side = radius * (1.0 - up * up).sqrt();
+    ((top - center_y + lowest_side) / up - radius).clamp(0.0, MAX_CASTER_REACH)
+}
+
+fn receiver_reach(floor: f32, center_y: f32, radius: f32, light_up: f32) -> f32 {
+    let up = light_up.max(MIN_LIGHT_ELEVATION_SIN);
+    let highest_side = radius * (1.0 - up * up).sqrt();
+    ((center_y - floor + highest_side) / up).clamp(radius, MAX_CASTER_REACH)
+}
+
 /// Passed to the closure in `RenderContext::shadow_pass`. Meshes drawn through it cast shadows.
 pub struct ShadowPass<'a> {
     renderer: &'a RenderContext,
     program: ProgramId,
     view_proj: ViewProj,
+    cascade: usize,
 }
 
 impl ShadowPass<'_> {
@@ -283,6 +389,10 @@ impl ShadowPass<'_> {
     /// Everything the light can see. Anything outside it can't cast a shadow
     pub fn frustum(&self) -> Frustum {
         self.view_proj.frustum()
+    }
+
+    pub fn cascade(&self) -> usize {
+        self.cascade
     }
 }
 
@@ -308,11 +418,15 @@ impl RenderContext {
         match current {
             Some((map, light)) => {
                 self.uniform(program, "u_light_mvp")
-                    .set_mat4(&light.proj_view);
+                    .set_mat4_array(&light.proj_views);
+                self.uniform(program, "u_shadow_texel")
+                    .set_f32_array(&light.texel_sizes);
                 self.uniform(program, "u_shadows")
                     .set_i32(light.shadows as i32);
-                self.uniform(program, "u_shadow_texel")
-                    .set_f32(light.texel_size);
+                self.uniform(program, "u_cascade_count")
+                    .set_i32(CASCADE_COUNT as i32);
+                self.uniform(program, "u_shadow_softness")
+                    .set_f32(light.softness);
                 if light.shadows {
                     opengl::bind_texture_id(1, map.depth_map.id);
                 }
@@ -324,29 +438,28 @@ impl RenderContext {
     }
 
     /// Render onto `light`'s shadow map, fitted to the current camera.
-    pub fn shadow_pass(
-        &self,
-        light: &mut DirectionalLight,
-        draw_casters: impl FnOnce(&ShadowPass),
-    ) {
+    pub fn shadow_pass(&self, light: &mut DirectionalLight, draw_casters: impl Fn(&ShadowPass)) {
         light
-            .frustum
+            .cascades
             .fit_to_camera(&self.camera(), self.aspect_ratio());
 
         light.map.frame_buffer.bind();
         let before = DrawOptions {
-            depth_bias: Some((1.0, 1.0)),
+            depth_bias: Some((0.0, 1.0)),
             ..Default::default()
         }
         .apply();
         opengl::clear_depth();
-        light.map.draw_into_tile(0);
 
-        draw_casters(&ShadowPass {
-            renderer: self,
-            program: self.builtins.program_shadow,
-            view_proj: light.frustum.view_proj,
-        });
+        for (index, frustum) in light.cascades.frustums().iter().enumerate() {
+            light.map.draw_into_tile(index as u32);
+            draw_casters(&ShadowPass {
+                renderer: self,
+                program: self.builtins.program_shadow,
+                view_proj: frustum.view_proj(),
+                cascade: index,
+            });
+        }
 
         light.map.frame_buffer.unbind();
         let screen = self.screen_size();
@@ -526,10 +639,25 @@ mod tests {
     fn lit(texel_size: f32) -> LightState {
         LightState {
             direction: vec3(0.0, 1.0, 0.0),
-            proj_view: Mat4::identity(),
-            texel_size,
+            proj_views: [Mat4::identity(); CASCADE_COUNT],
+            texel_sizes: [texel_size; CASCADE_COUNT],
             shadows: true,
+            softness: 0.05,
         }
+    }
+
+    #[test]
+    fn fitted_cascades_describe_themselves_for_the_shaders() {
+        let cascades = fitted_cascades();
+        let state = cascades.state(true);
+        assert_eq!(state.direction, cascades.direction());
+        for (i, frustum) in cascades.frustums().iter().enumerate() {
+            assert_eq!(state.proj_views[i], frustum.view_proj().combined());
+            assert_eq!(state.texel_sizes[i], frustum.texel_size());
+        }
+        assert!(state.shadows);
+        assert!(!cascades.state(false).shadows);
+        assert_eq!(state.softness, cascades.softness);
     }
 
     #[test]
@@ -542,17 +670,6 @@ mod tests {
             "the shader never gets a zero direction"
         );
         assert!(default.y > 0.0, "the default sun is above the horizon");
-    }
-
-    #[test]
-    fn a_fitted_light_describes_itself_for_the_shaders() {
-        let light = fitted();
-        let state = light.state(true);
-        assert_eq!(state.direction, light.direction());
-        assert_eq!(state.proj_view, light.view_proj().combined());
-        assert_eq!(state.texel_size, light.texel_size());
-        assert!(state.shadows);
-        assert!(!light.state(false).shadows);
     }
 
     #[test]
@@ -636,5 +753,201 @@ mod tests {
         assert!(spots
             .iter()
             .all(|&(c, r)| c < ATLAS_TILES_PER_SIDE && r < ATLAS_TILES_PER_SIDE));
+    }
+
+    #[test]
+    fn splits_climb_to_the_far_end() {
+        for lambda in [0.0, 0.5, 1.0] {
+            let splits = cascade_splits(0.5, 150.0, lambda, CASCADE_COUNT);
+            assert!((splits[CASCADE_COUNT - 1] - 150.0).abs() < 1e-3);
+            assert!(splits.windows(2).all(|w| w[0] < w[1]), "{splits:?}");
+            assert!(splits[0] > 0.5);
+        }
+    }
+
+    #[test]
+    fn lambda_zero_splits_evenly_and_one_splits_logarithmically() {
+        let even = cascade_splits(1.0, 101.0, 0.0, CASCADE_COUNT);
+        for (i, split) in even.iter().enumerate() {
+            let want = 1.0 + 100.0 * (i + 1) as f32 / CASCADE_COUNT as f32;
+            assert!((split - want).abs() < 1e-3, "{even:?}");
+        }
+        // Each logarithmic slice ends the same multiple further out than the last
+        let log = cascade_splits(1.0, 256.0, 1.0, CASCADE_COUNT);
+        let ratio = log[0] / 1.0;
+        for w in log.windows(2) {
+            assert!((w[1] / w[0] - ratio).abs() < 1e-3, "{log:?}");
+        }
+    }
+
+    fn fitted_cascades() -> Cascades {
+        let mut cascades = Cascades::new(vec3(0.5, 1.0, 0.3), 1024);
+        cascades.shadow_distance = 30.0;
+        cascades.fit_to_camera(&camera(), 1.5);
+        cascades
+    }
+
+    /// The corners of the camera's view between `near` and `far`
+    fn slice_corners(near: f32, far: f32) -> [Vec3; 8] {
+        let proj = camera().proj_matrix_range(1.5, near, far);
+        Frustum::from_proj_view(proj * camera().view_matrix()).corners()
+    }
+
+    #[test]
+    fn each_cascade_holds_its_slice_and_the_slices_meet() {
+        let cascades = fitted_cascades();
+        let splits = cascade_splits(0.1, 30.0, cascades.split_lambda, CASCADE_COUNT);
+        let mut start = 0.1;
+        for (frustum, end) in cascades.frustums().iter().zip(splits) {
+            for corner in slice_corners(start, end) {
+                let p = in_light_box(frustum, corner);
+                assert!(
+                    p.iter().all(|v| v.abs() <= 1.0),
+                    "{corner:?} lands at {p:?}"
+                );
+            }
+            start = end;
+        }
+        assert!(
+            (start - 30.0).abs() < 1e-3,
+            "the last slice ends at the shadow distance"
+        );
+    }
+
+    #[test]
+    fn nearer_cascades_have_finer_texels() {
+        let cascades = fitted_cascades();
+        let texels: Vec<f32> = cascades.frustums().iter().map(|f| f.texel_size()).collect();
+        assert!(texels.windows(2).all(|w| w[0] < w[1]), "{texels:?}");
+    }
+
+    #[test]
+    fn turning_the_light_turns_every_cascade() {
+        let mut cascades = fitted_cascades();
+        cascades.set_direction(vec3(0.0, 2.0, 0.0));
+        assert!(cascades
+            .frustums()
+            .iter()
+            .all(|f| f.direction() == vec3(0.0, 1.0, 0.0)));
+    }
+
+    #[test]
+    fn anything_up_to_the_caster_height_toward_the_light_lands_in_the_box() {
+        for light_dir in [vec3(0.5, 1.0, 0.3), vec3(1.0, 0.2, 0.0)] {
+            let mut light = LightFrustum::new(light_dir, 1024);
+            light.caster_height = Some(500.0);
+            light.fit_to_slice(&camera(), 1.5, 0.1, 30.0);
+            let dir = light.direction();
+            for corner in slice_corners(0.1, 30.0) {
+                // Follow the shadow ray from the corner toward the light, up to the caster height
+                let caster = corner + dir * ((500.0 - corner.y) / dir.y) * 0.999;
+                let p = in_light_box(&light, caster);
+                assert!(
+                    p.iter().all(|v| v.abs() <= 1.0 + 1e-4),
+                    "{caster:?} lands at {p:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_box_already_above_every_caster_reaches_only_the_caster_distance() {
+        assert_eq!(caster_reach(0.0, 1000.0, 10.0, 0.7), 0.0);
+        let mut light = LightFrustum::new(vec3(0.5, 1.0, 0.3), 1024);
+        light.caster_height = Some(-1000.0);
+        light.fit_to_camera(&camera(), 1.5);
+        assert_eq!(light.view_proj(), fitted().view_proj());
+    }
+
+    #[test]
+    fn a_setting_sun_doesnt_stretch_the_box_forever() {
+        for light_up in [0.01, 0.0, -0.5] {
+            let reach = caster_reach(6000.0, 0.0, 10.0, light_up);
+            assert!(reach.is_finite() && reach <= MAX_CASTER_REACH, "{reach}");
+        }
+    }
+
+    #[test]
+    fn a_lower_sun_reaches_further() {
+        let high = caster_reach(3000.0, 500.0, 50.0, 0.9);
+        let low = caster_reach(3000.0, 500.0, 50.0, 0.2);
+        assert!(low > high, "{low} vs {high}");
+    }
+
+    #[test]
+    fn a_fitted_sphere_lands_inside_the_box() {
+        let mut light = LightFrustum::new(vec3(0.5, 1.0, 0.3), 1024);
+        let sphere = Sphere::new(vec3(10.0, 5.0, -3.0), 2.0);
+        light.fit_to_sphere(&sphere);
+        for axis in [Vec3::x(), Vec3::y(), Vec3::z()] {
+            for sign in [-1.0, 1.0] {
+                // Just inside, since the box's middle snaps to the texel grid
+                let point = sphere.center + axis * sign * sphere.radius * 0.99;
+                let p = in_light_box(&light, point);
+                assert!(p.iter().all(|v| v.abs() <= 1.0), "{point:?} lands at {p:?}");
+            }
+        }
+        assert!((light.texel_size() - 4.0 / 1024.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_focus_gets_the_first_cascade_and_the_rest_split_the_view() {
+        let dir = vec3(0.5, 1.0, 0.3);
+        let focus = Sphere::new(vec3(1.0, 2.0, 3.0), 4.0);
+        let mut cascades = Cascades::new(dir, 1024);
+        cascades.shadow_distance = 30.0;
+        cascades.focus = Some(focus);
+        cascades.fit_to_camera(&camera(), 1.5);
+
+        let mut alone = LightFrustum::new(dir, 1024);
+        alone.fit_to_sphere(&focus);
+        assert_eq!(
+            cascades.frustums()[0].view_proj().combined(),
+            alone.view_proj().combined()
+        );
+
+        let splits = cascade_splits(0.1, 30.0, cascades.split_lambda, CASCADE_COUNT - 1);
+        let mut start = 0.1;
+        for (frustum, end) in cascades.frustums()[1..].iter().zip(splits) {
+            for corner in slice_corners(start, end) {
+                let p = in_light_box(frustum, corner);
+                assert!(
+                    p.iter().all(|v| v.abs() <= 1.0),
+                    "{corner:?} lands at {p:?}"
+                );
+            }
+            start = end;
+        }
+        assert!(
+            (start - 30.0).abs() < 1e-3,
+            "the view still reaches the shadow distance"
+        );
+    }
+
+    #[test]
+    fn anything_down_to_the_floor_away_from_the_light_lands_in_the_box() {
+        for light_dir in [vec3(0.5, 1.0, 0.3), vec3(1.0, 0.2, 0.0)] {
+            let mut light = LightFrustum::new(light_dir, 1024);
+            light.floor_height = Some(-200.0);
+            let sphere = Sphere::new(vec3(0.0, 10.0, 0.0), 5.0);
+            light.fit_to_sphere(&sphere);
+            let dir = light.direction();
+            for axis in [Vec3::x(), Vec3::y(), Vec3::z()] {
+                for sign in [-1.0, 1.0] {
+                    let start = sphere.center + axis * sign * sphere.radius * 0.99;
+                    let ground = start - dir * ((start.y + 200.0) / dir.y) * 0.999;
+                    let p = in_light_box(&light, ground);
+                    assert!(
+                        p.iter().all(|v| v.abs() <= 1.0 + 1e-4),
+                        "{ground:?} lands at {p:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_floor_inside_the_box_changes_nothing() {
+        assert_eq!(receiver_reach(5.0, 10.0, 8.0, 0.7), 8.0);
     }
 }

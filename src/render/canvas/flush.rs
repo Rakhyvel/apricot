@@ -88,10 +88,10 @@ impl RenderContext {
         center: Vec2,
         scale: Vec2,
         mesh_id: MeshId,
-        rotation: f32,
+        rotation_rads: f32,
         color: Vec4,
     ) {
-        let model_matrix = polygon_model(center, scale, rotation);
+        let model_matrix = polygon_model(center, scale, rotation_rads);
 
         self.draw_2d(
             mesh_id,
@@ -125,11 +125,11 @@ impl RenderContext {
                     center,
                     scale,
                     shape,
-                    rotation,
+                    rotation_rads,
                     color,
                 } => {
                     let mesh_id = self.polygon_mesh(shape);
-                    self.fill_polygon_immediate(center, scale, mesh_id, rotation, color)
+                    self.fill_polygon_immediate(center, scale, mesh_id, rotation_rads, color)
                 }
                 DrawCommand::DrawTexture {
                     texture_id,
@@ -223,10 +223,10 @@ fn quad_model(rect: Rectangle) -> Mat4 {
 }
 
 /// The model matrix that puts a polygon mesh with its center at `center` in pixels, stretched by
-/// `scale` pixels, and turned clockwise by `rotation` radians
-fn polygon_model(center: Vec2, scale: Vec2, rotation: f32) -> Mat4 {
+/// `scale` pixels
+fn polygon_model(center: Vec2, scale: Vec2, rotation_rads: f32) -> Mat4 {
     let placed = nalgebra_glm::translate(&Mat4::identity(), &vec3(center.x, center.y, 0.0));
-    let turned = nalgebra_glm::rotate_z(&placed, rotation);
+    let turned = nalgebra_glm::rotate_z(&placed, rotation_rads);
     nalgebra_glm::scale(&turned, &vec3(scale.x, scale.y, 1.0))
 }
 

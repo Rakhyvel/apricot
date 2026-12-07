@@ -22,7 +22,7 @@ pub enum MouseButton {
 
 /// Keyboard and mouse state for the current tick
 pub struct Input {
-    keys: [bool; NUM_KEYS],
+    keys: [bool; NUM_KEYS], // o algo
     keys_pressed: [bool; NUM_KEYS],
     keys_released: [bool; NUM_KEYS],
     /// Where the mouse is, in pixels from the top left of the window

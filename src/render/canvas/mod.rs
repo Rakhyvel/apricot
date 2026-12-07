@@ -69,14 +69,14 @@ impl Queue2d {
         shape: PolygonShape,
         center: Vec2,
         scale: Vec2,
-        rotation: f32,
+        rotation_rads: f32,
         color: Vec4,
     ) {
         self.push(DrawCommand::FillPolygon {
             center,
             scale,
             shape,
-            rotation,
+            rotation_rads,
             color,
         });
     }
@@ -96,9 +96,9 @@ impl Queue2d {
         });
     }
 
-    fn fill_poly(&self, center: Vec2, sides: u32, radius: f32, rotation: f32, color: Vec4) {
+    fn fill_poly(&self, center: Vec2, sides: u32, radius: f32, rotation_rads: f32, color: Vec4) {
         let shape = PolygonShape::ngon(sides, 0.0);
-        self.fill_polygon(shape, center, vec2(radius, radius), rotation, color);
+        self.fill_polygon(shape, center, vec2(radius, radius), rotation_rads, color);
     }
 
     fn fill_circle(&self, center: Vec2, radius: f32, color: Vec4) {
@@ -122,13 +122,13 @@ impl Queue2d {
         center: Vec2,
         sides: u32,
         radius: f32,
-        rotation: f32,
+        rotation_rads: f32,
         thickness: f32,
         color: Vec4,
     ) {
         let inner = ((radius - thickness) / radius).max(0.0);
         let shape = PolygonShape::ngon(sides, inner);
-        self.fill_polygon(shape, center, vec2(radius, radius), rotation, color);
+        self.fill_polygon(shape, center, vec2(radius, radius), rotation_rads, color);
     }
 
     fn fill_ring(&self, center: Vec2, inner_radius: f32, outer_radius: f32, color: Vec4) {
@@ -305,13 +305,13 @@ impl RenderContext {
         self.queue_2d.fill_rect(dest, color);
     }
 
-    /// Fills a mesh of your own, stretched to `radius` pixels and turned by `rotation`
+    /// Fills a mesh of your own, stretched to `radius` pixels
     pub fn fill_mesh(
         &self,
         mesh_id: MeshId,
         center: Vec2,
         radius: f32,
-        rotation: f32,
+        rotation_rads: f32,
         color: Vec4,
     ) {
         drop(self.assets.meshes.require(mesh_id, "fill_mesh"));
@@ -319,15 +319,22 @@ impl RenderContext {
             PolygonShape::Mesh(mesh_id),
             center,
             vec2(radius, radius),
-            rotation,
+            rotation_rads,
             color,
         );
     }
 
-    /// Filled regular polygon. `rotation` 0 puts the first vertex at +X.
-    pub fn fill_poly(&self, center: Vec2, sides: u32, radius: f32, rotation: f32, color: Vec4) {
+    /// Fills a regular polygon.
+    pub fn fill_poly(
+        &self,
+        center: Vec2,
+        sides: u32,
+        radius: f32,
+        rotation_rads: f32,
+        color: Vec4,
+    ) {
         self.queue_2d
-            .fill_poly(center, sides, radius, rotation, color);
+            .fill_poly(center, sides, radius, rotation_rads, color);
     }
 
     /// Draws a filled circle
@@ -346,12 +353,12 @@ impl RenderContext {
         center: Vec2,
         sides: u32,
         radius: f32,
-        rotation: f32,
+        rotation_rads: f32,
         thickness: f32,
         color: Vec4,
     ) {
         self.queue_2d
-            .draw_poly(center, sides, radius, rotation, thickness, color);
+            .draw_poly(center, sides, radius, rotation_rads, thickness, color);
     }
 
     /// Circular ring between two radii
@@ -637,7 +644,7 @@ mod tests {
                 center,
                 scale,
                 shape: PolygonShape::Mesh(mesh),
-                rotation: 0.5,
+                rotation_rads: 0.5,
                 color: RED,
             }
         );
@@ -695,7 +702,7 @@ mod tests {
                 center: vec2(5.0, 5.0),
                 scale: vec2(5.0, 2.0),
                 shape: PolygonShape::Quad,
-                rotation: 8.0f32.atan2(6.0),
+                rotation_rads: 8.0f32.atan2(6.0),
                 color: RED,
             }
         );
@@ -723,11 +730,11 @@ mod tests {
     #[test]
     fn polygons_rings_and_circles_pick_their_shape_and_size() {
         let center = vec2(5.0, 6.0);
-        let polygon = |shape, radius, rotation| DrawCommand::FillPolygon {
+        let polygon = |shape, radius, rotation_rads| DrawCommand::FillPolygon {
             center,
             scale: vec2(radius, radius),
             shape,
-            rotation,
+            rotation_rads,
             color: RED,
         };
         let ngon = |sides, inner_key| PolygonShape::Ngon { sides, inner_key };

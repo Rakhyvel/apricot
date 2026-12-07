@@ -233,6 +233,18 @@ impl Uniform {
         unsafe { gl::UniformMatrix4fv(self.id, 1, gl::FALSE, m.as_ptr()) }
     }
 
+    pub fn set_mat4_array(&self, ms: &[Mat4]) {
+        bind_program(self.program);
+        unsafe {
+            gl::UniformMatrix4fv(
+                self.id,
+                ms.len() as i32,
+                gl::FALSE,
+                ms.as_ptr() as *const f32,
+            );
+        }
+    }
+
     /// Set a `mat3` uniform
     pub fn set_mat3(&self, m: &Mat3) {
         bind_program(self.program);
@@ -261,6 +273,13 @@ impl Uniform {
     pub fn set_f32(&self, x: f32) {
         bind_program(self.program);
         unsafe { gl::Uniform1f(self.id, x) }
+    }
+
+    pub fn set_f32_array(&self, xs: &[f32]) {
+        bind_program(self.program);
+        unsafe {
+            gl::Uniform1fv(self.id, xs.len() as i32, xs.as_ptr());
+        }
     }
 
     /// Set a `int` uniform
